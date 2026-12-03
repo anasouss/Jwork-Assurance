@@ -7533,6 +7533,25 @@ public class ContratService {
         BigDecimal valeurNeuf = firstNonNull(input.getValeurNeuf(), vehicule != null ? vehicule.getValeurNeuf() : null);
         BigDecimal valeurGlace = firstNonNull(input.getValeurGlace(), vehicule != null ? vehicule.getValeurGlace() : null);
 
+        // Trailer guarantees use the single insured value for the configured tariff source.
+        if (remorque != null) {
+            switch (sourceValeurSelectionnee) {
+                case VENALE -> valeurVenale = firstNonNull(valeurVenale, remorque.getValeurAssuree());
+                case NEUF -> valeurNeuf = firstNonNull(valeurNeuf, remorque.getValeurAssuree());
+                case GLACE -> valeurGlace = firstNonNull(valeurGlace, remorque.getValeurAssuree());
+                default -> { }
+            }
+            boolean valeurManquante = switch (sourceValeurSelectionnee) {
+                case VENALE -> valeurVenale == null;
+                case NEUF -> valeurNeuf == null;
+                case GLACE -> valeurGlace == null;
+                default -> false;
+            };
+            if (valeurManquante) {
+                throw new BadRequestException("La garantie " + garantie.getCode() + " exige une valeur assuree pour la remorque");
+            }
+        }
+
         if (modeSelectionne == ModeTarificationGarantie.PROTECTION && formuleGarantiePersonne != null) {
             BigDecimal primeProtection = contrat.getModeSaisieGaranties() == ModeSaisieGarantieContrat.AUTOMATIQUE_GRILLE
                     ? calculGarantieService.appliquerProrata(formuleGarantiePersonne.getPrimeNette(), calculGarantieService.resolveProrata(contrat, vehicule, remorque, garantie))

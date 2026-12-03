@@ -35,6 +35,7 @@ export function VehicleExcelExportButton({ contratId }: { contratId?: string }) 
       type="button"
       variant="outline"
       size="sm"
+      className="bg-background text-foreground hover:bg-muted disabled:text-muted-foreground"
       title="Exporter les véhicules enregistrés"
       disabled={!contratId || exporting}
       onClick={() => void exportVehicles()}

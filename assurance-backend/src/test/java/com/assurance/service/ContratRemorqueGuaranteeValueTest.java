@@ -15,6 +15,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -59,7 +61,7 @@ class ContratRemorqueGuaranteeValueTest {
         verify(calculGarantieService).calculerPrimeLigne(ligne, ModeTarificationGarantie.TAUX,
                 new BigDecimal("900000"), BigDecimal.ONE, true);
         ReflectionTestUtils.invokeMethod(service, "validateGarantieConfiguration", contrat, garantie, input,
-                ModeTarificationGarantie.TAUX, source, null, ligne, montants);
+                ModeTarificationGarantie.TAUX, source, null, ligne, montants, remorque);
     }
 
     @Test
@@ -69,6 +71,65 @@ class ContratRemorqueGuaranteeValueTest {
                 new Remorque(), SourceValeurGarantie.VENALE))
                 .isInstanceOf(BadRequestException.class)
                 .hasMessageContaining("valeur assuree pour la remorque");
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"AUCUNE", ""})
+    void trailerWithoutVehicleSourceUsesItsInsuredValueEvenWhenManualEntryIsDisabled(String submittedSource) {
+        Contrat contrat = contract();
+        Garantie garantie = guarantee(SourceValeurGarantie.VENALE);
+        garantie.setCode("DV");
+        garantie.setSaisieManuelleAutorisee(false);
+        var input = new CreateContratRequest.GarantieInput();
+        input.setSourceValeurSelectionnee(submittedSource);
+        var ligne = new LigneGrilleTarifaire();
+        var remorque = Remorque.builder().valeurAssuree(new BigDecimal("900000")).build();
+
+        SourceValeurGarantie source = ReflectionTestUtils.invokeMethod(service, "resolveSourceValeurSelectionnee",
+                garantie, input, ModeTarificationGarantie.TAUX, remorque);
+        assertThat(source).isEqualTo(SourceValeurGarantie.MANUEL);
+        Object montants = resolve(contrat, garantie, input, ligne, null, remorque, source);
+        BigDecimal capital = ReflectionTestUtils.invokeMethod(montants, "capital");
+        assertThat(capital).isEqualByComparingTo("900000");
+        ReflectionTestUtils.invokeMethod(service, "validateGarantieConfiguration", contrat, garantie, input,
+                ModeTarificationGarantie.TAUX, source, null, ligne, montants, remorque);
+    }
+
+    @Test
+    void trailerInsuredValueDoesNotAuthorizeAnArbitraryManualCapital() {
+        Contrat contrat = contract();
+        Garantie garantie = guarantee(SourceValeurGarantie.VENALE);
+        garantie.setSaisieManuelleAutorisee(false);
+        var input = new CreateContratRequest.GarantieInput();
+        input.setCapital(new BigDecimal("1"));
+        var ligne = new LigneGrilleTarifaire();
+        var remorque = Remorque.builder().valeurAssuree(new BigDecimal("900000")).build();
+        Object montants = resolve(contrat, garantie, input, ligne, null, remorque, SourceValeurGarantie.MANUEL);
+
+        assertThatThrownBy(() -> ReflectionTestUtils.invokeMethod(service, "validateGarantieConfiguration",
+                contrat, garantie, input, ModeTarificationGarantie.TAUX, SourceValeurGarantie.MANUEL,
+                null, ligne, montants, remorque))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("saisie manuelle n'est pas autorisee");
+    }
+
+    @Test
+    void vehicleWithoutAValueSourceStillFailsValidation() {
+        Contrat contrat = contract();
+        Garantie garantie = guarantee(SourceValeurGarantie.VENALE);
+        var input = new CreateContratRequest.GarantieInput();
+        input.setSourceValeurSelectionnee("AUCUNE");
+        var ligne = new LigneGrilleTarifaire();
+        SourceValeurGarantie source = ReflectionTestUtils.invokeMethod(service, "resolveSourceValeurSelectionnee",
+                garantie, input, ModeTarificationGarantie.TAUX, null);
+        assertThat(source).isEqualTo(SourceValeurGarantie.AUCUNE);
+        Object montants = resolve(contrat, garantie, input, ligne, new Vehicule(), null, source);
+
+        assertThatThrownBy(() -> ReflectionTestUtils.invokeMethod(service, "validateGarantieConfiguration",
+                contrat, garantie, input, ModeTarificationGarantie.TAUX, source, null, ligne, montants, null))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("source de valeur est obligatoire");
     }
 
     @Test
@@ -93,7 +154,7 @@ class ContratRemorqueGuaranteeValueTest {
 
         assertThatThrownBy(() -> ReflectionTestUtils.invokeMethod(service, "validateGarantieConfiguration",
                 contrat, garantie, input, ModeTarificationGarantie.TAUX, SourceValeurGarantie.VENALE,
-                null, ligne, montants))
+                null, ligne, montants, null))
                 .isInstanceOf(BadRequestException.class)
                 .hasMessageContaining("valeur venale");
     }

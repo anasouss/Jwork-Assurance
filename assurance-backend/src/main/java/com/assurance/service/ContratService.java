@@ -924,7 +924,7 @@ public class ContratService {
             GarantieMontants montants = resolveGarantieMontants(contrat, input, garantie, ligneGrilleTarifaire, vehicule, remorque, client, usageCible, modeSelectionne, sourceValeurSelectionnee, formuleGarantiePersonne, garantiesCreees);
             validateGarantieTarget(garantie, vehicule, remorque, client);
             registerGarantieExclusion(exclusions, garantie, vehicule, remorque, client);
-            validateGarantieConfiguration(contrat, garantie, input, modeSelectionne, sourceValeurSelectionnee, formuleGarantiePersonne, ligneGrilleTarifaire, montants);
+            validateGarantieConfiguration(contrat, garantie, input, modeSelectionne, sourceValeurSelectionnee, formuleGarantiePersonne, ligneGrilleTarifaire, montants, remorque);
             validateLigneGrilleTarifaire(contrat, garantie, ligneGrilleTarifaire, modeSelectionne, usageCible, vehicule);
             ContratGarantie contratGarantie = contratGarantieRepository.save(ContratGarantie.builder()
                     .contrat(contrat)
@@ -2360,7 +2360,7 @@ public class ContratService {
             registerGarantieExclusion(exclusions, garantie, vehicule, remorque, client);
             validateGarantieConfiguration(existing != null && existing.getPrime() == null
                     ? primeEntryContext(linePricing, false) : linePricing,
-                    garantie, input, modeSelectionne, sourceValeurSelectionnee, formuleGarantiePersonne, ligneGrilleTarifaire, montants);
+                    garantie, input, modeSelectionne, sourceValeurSelectionnee, formuleGarantiePersonne, ligneGrilleTarifaire, montants, remorque);
             validateLigneGrilleTarifaire(contrat, garantie, ligneGrilleTarifaire, modeSelectionne, usageCible, vehicule);
             ContratGarantie contratGarantie = saveContratGarantie(
                     contrat,
@@ -2473,7 +2473,7 @@ public class ContratService {
         FormuleGarantiePersonne formuleGarantiePersonne = resolveFormuleGarantiePersonne(input.getFormuleGarantiePersonneId(), contrat, garantie, usageCible);
         GarantieMontants montants = resolveGarantieMontants(contrat, input, garantie, ligneGrilleTarifaire, vehicule, remorque, client, usageCible, modeSelectionne, sourceValeurSelectionnee, formuleGarantiePersonne, garantiesCalculees);
         validateGarantieTarget(garantie, vehicule, remorque, client);
-        validateGarantieConfiguration(contrat, garantie, input, modeSelectionne, sourceValeurSelectionnee, formuleGarantiePersonne, ligneGrilleTarifaire, montants);
+        validateGarantieConfiguration(contrat, garantie, input, modeSelectionne, sourceValeurSelectionnee, formuleGarantiePersonne, ligneGrilleTarifaire, montants, remorque);
         validateLigneGrilleTarifaire(contrat, garantie, ligneGrilleTarifaire, modeSelectionne, usageCible, vehicule);
         return buildContratGarantie(
                 contrat,
@@ -5755,7 +5755,7 @@ public class ContratService {
             registerGarantieExclusion(exclusions, garantie, vehicule, remorque, client);
             validateGarantieConfiguration(existing != null && existing.getPrime() == null
                     ? primeEntryContext(linePricing, false) : linePricing,
-                    garantie, input, modeSelectionne, sourceValeurSelectionnee, formuleGarantiePersonne, ligneGrilleTarifaire, montants);
+                    garantie, input, modeSelectionne, sourceValeurSelectionnee, formuleGarantiePersonne, ligneGrilleTarifaire, montants, remorque);
             validateLigneGrilleTarifaire(contrat, garantie, ligneGrilleTarifaire, modeSelectionne, usageCible, vehicule);
             garanties.add(ContratGarantie.builder()
                     .contrat(contrat)
@@ -7434,6 +7434,18 @@ public class ContratService {
             Remorque remorque
     ) {
         SourceValeurGarantie source = parseSource(input.getSourceValeurSelectionnee());
+        boolean valeurRemorque = remorque != null
+                && garantie.getTypeGarantie() == TypeGarantie.VEHICULE
+                && Boolean.TRUE.equals(garantie.getAvecCapital())
+                && !Boolean.TRUE.equals(garantie.getResponsabiliteCivile())
+                && modeSelectionne != ModeTarificationGarantie.CAPITAL
+                && modeSelectionne != ModeTarificationGarantie.PROTECTION;
+        if (valeurRemorque && (source == null || source == SourceValeurGarantie.AUCUNE)) {
+            if (remorque.getValeurAssuree() == null) {
+                throw new BadRequestException("La garantie " + garantie.getCode() + " exige une valeur assuree pour la remorque");
+            }
+            return SourceValeurGarantie.MANUEL;
+        }
         if (source != null) {
             return source;
         }
@@ -7717,7 +7729,8 @@ public class ContratService {
             SourceValeurGarantie sourceValeurSelectionnee,
             FormuleGarantiePersonne formuleGarantiePersonne,
             LigneGrilleTarifaire ligneGrilleTarifaire,
-            GarantieMontants montants
+            GarantieMontants montants,
+            Remorque remorque
     ) {
         if (contrat.getModeSaisieGaranties() == ModeSaisieGarantieContrat.AUTOMATIQUE_GRILLE) {
             if (garantie.getTypeGarantie() == TypeGarantie.PERSONNE && formuleGarantiePersonne == null) {
@@ -7755,7 +7768,13 @@ public class ContratService {
         if (sourceValeurSelectionnee != SourceValeurGarantie.AUCUNE && !sources.contains(sourceValeurSelectionnee) && !saisieManuelleContrat) {
             throw new BadRequestException("La source " + sourceValeurSelectionnee + " n'est pas autorisee pour la garantie " + garantie.getCode());
         }
-        if (sourceValeurSelectionnee == SourceValeurGarantie.MANUEL && !Boolean.TRUE.equals(garantie.getSaisieManuelleAutorisee()) && !contratManuel) {
+        boolean valeurIssueRemorque = remorque != null
+                && remorque.getValeurAssuree() != null
+                && montants.capital() != null
+                && remorque.getValeurAssuree().compareTo(montants.capital()) == 0;
+        if (sourceValeurSelectionnee == SourceValeurGarantie.MANUEL
+                && !Boolean.TRUE.equals(garantie.getSaisieManuelleAutorisee())
+                && !contratManuel && !valeurIssueRemorque) {
             throw new BadRequestException("La saisie manuelle n'est pas autorisee pour la garantie " + garantie.getCode());
         }
 

@@ -7,6 +7,7 @@ import com.assurance.entity.Client;
 import com.assurance.entity.Contrat;
 import com.assurance.entity.ContratClient;
 import com.assurance.entity.ContratGarantie;
+import com.assurance.entity.Remorque;
 import com.assurance.entity.Usage;
 import com.assurance.entity.Vehicule;
 import com.assurance.enums.RoleClientContrat;
@@ -93,8 +94,11 @@ public class DevisPdfService {
             document.setFont(PdfFontFactory.createFont(StandardFonts.HELVETICA));
 
             List<Vehicule> vehicules = filterVehicules(contrat, filter);
+            List<Remorque> remorques = filterRemorques(contrat, filter);
             List<AssistanceContrat> assistances = activeAssistancesFor(contrat, vehicules);
             Map<Long, List<ContratGarantie>> garantiesByVehicule = garantiesByVehicule(contrat, vehicules);
+            Map<Long, List<ContratGarantie>> garantiesByRemorque = garantiesByRemorque(contrat, remorques);
+            Map<Long, BigDecimal> totalAmountByRemorque = totalAmountByRemorque(contrat, remorques, garantiesByRemorque);
             Map<Long, BigDecimal> assistanceAmountByVehicule = assistanceAmountByVehicule(assistances);
             Map<Long, BigDecimal> totalAmountByVehicule = totalAmountByVehicule(
                     contrat,
@@ -103,19 +107,32 @@ public class DevisPdfService {
                     assistanceAmountByVehicule
             );
             Map<Long, Set<String>> assistanceProductsByVehicule = assistanceProductsByVehicule(assistances);
-            List<String> garantieCodes = garantieCodes(contrat, vehicules, assistances);
+            List<String> garantieCodes = garantieCodes(contrat, vehicules, remorques, assistances);
             boolean hasDcCapitalColumn = garantieCodes.contains("DC");
             Map<String, String> garantieLabels = garantieLabels(contrat);
             Map<String, Integer> garantieOrder = garantieOrder(garantieCodes);
 
             writeHeader(document);
             writeContext(document, contrat);
-            writeTarif(document, vehicules, garantiesByVehicule, totalAmountByVehicule,
-                    assistanceProductsByVehicule, garantieCodes, hasDcCapitalColumn);
+            BigDecimal vehicleTotal = vehicules.isEmpty() ? BigDecimal.ZERO
+                    : writeTarif(document, vehicules, garantiesByVehicule, totalAmountByVehicule,
+                            assistanceProductsByVehicule, garantieCodes, hasDcCapitalColumn, !remorques.isEmpty());
+            if (!remorques.isEmpty()) {
+                BigDecimal trailerTotal = writeRemorquesTarif(document, remorques, garantiesByRemorque,
+                        totalAmountByRemorque, garantieCodes);
+                Table total = new Table(new float[]{5, 1}).setWidth(UnitValue.createPercentValue(100));
+                total.addCell(valueCell("TOTAL GENERAL", TextAlignment.RIGHT, TABLE_HEADER_BG).setBold());
+                total.addCell(valueCell(formatPremiumAmount(vehicleTotal.add(trailerTotal)), TextAlignment.RIGHT,
+                        TABLE_HEADER_BG).setBold());
+                document.add(total);
+            }
             writeLegend(document, garantieCodes, garantieOrder, garantieLabels);
 
             int sectionIndex = 2;
-            if (writeFranchises(document, vehicules, garantiesByVehicule, garantieCodes, sectionIndex)) {
+            List<ContratGarantie> selectedGaranties = new ArrayList<>();
+            garantiesByVehicule.values().forEach(selectedGaranties::addAll);
+            garantiesByRemorque.values().forEach(selectedGaranties::addAll);
+            if (writeFranchises(document, selectedGaranties, garantieCodes, sectionIndex)) {
                 sectionIndex++;
             }
             writeAssistances(document, assistances, sectionIndex);
@@ -186,14 +203,15 @@ public class DevisPdfService {
         document.add(new Paragraph(" ").setMarginBottom(2));
     }
 
-    private void writeTarif(
+    private BigDecimal writeTarif(
             Document document,
             List<Vehicule> vehicules,
             Map<Long, List<ContratGarantie>> garantiesByVehicule,
             Map<Long, BigDecimal> totalAmountByVehicule,
             Map<Long, Set<String>> assistanceProductsByVehicule,
             List<String> garantieCodes,
-            boolean hasDcCapitalColumn
+            boolean hasDcCapitalColumn,
+            boolean hasRemorques
     ) {
         List<String> codes = garantieCodes.isEmpty() ? List.of("-") : garantieCodes;
         boolean showInsuredSeats = vehicules.stream().anyMatch(this::isSchoolTransportVehicle);
@@ -302,12 +320,65 @@ public class DevisPdfService {
         }
 
         table.addCell(new Cell(1, totalColumns - 1)
-                .add(new Paragraph("TOTAL").setBold())
+                .add(new Paragraph(hasRemorques ? "TOTAL VEHICULES" : "TOTAL").setBold())
                 .setTextAlignment(TextAlignment.CENTER)
                 .setBorder(new SolidBorder(TABLE_BORDER, 1.2f)));
         table.addCell(valueCell(formatPremiumAmount(grandTotal), TextAlignment.RIGHT, null).setBold());
         document.add(table);
         document.add(new Paragraph(" "));
+        return grandTotal;
+    }
+
+    private BigDecimal writeRemorquesTarif(
+            Document document,
+            List<Remorque> remorques,
+            Map<Long, List<ContratGarantie>> garantiesByRemorque,
+            Map<Long, BigDecimal> totals,
+            List<String> garantieCodes
+    ) {
+        List<String> codes = garantieCodes.stream().filter(code -> !"ASSISTANCE".equals(code)).toList();
+        document.add(new Paragraph("Remorques").setBold().setFontSize(10).setKeepWithNext(true));
+        float[] widths = new float[7 + codes.size()];
+        Arrays.fill(widths, 1f);
+        widths[0] = 1.5f;
+        widths[2] = 1.6f;
+        widths[5] = 1.6f;
+        widths[widths.length - 1] = 1.5f;
+        Table table = new Table(widths).setWidth(UnitValue.createPercentValue(100));
+        for (String label : List.of("Usage", "Marque", "N° d'immatric", "Date de MC", "PTC", "Valeur assurée")) {
+            table.addHeaderCell(headerCell(label, 1, 1));
+        }
+        for (String code : codes) {
+            table.addHeaderCell(guaranteeCodeHeaderCell(code));
+        }
+        table.addHeaderCell(headerCell("Montant total", 1, 1));
+        BigDecimal grandTotal = BigDecimal.ZERO;
+        for (int index = 0; index < remorques.size(); index++) {
+            Remorque remorque = remorques.get(index);
+            DeviceRgb background = index % 2 == 0 ? null : TABLE_ROW_ALT_BG;
+            Map<String, List<ContratGarantie>> byCode = garantiesByRemorque.getOrDefault(remorque.getId(), List.of())
+                    .stream().filter(this::isSelectedGarantie)
+                    .collect(Collectors.groupingBy(g -> g.getGarantie().getCode().toUpperCase(Locale.ROOT)));
+            table.addCell(valueCell(remorque.getUsage() == null ? "" : value(remorque.getUsage().getCode(),
+                    remorque.getUsage().getLibelle()), TextAlignment.LEFT, background));
+            table.addCell(valueCell(remorque.getMarque() == null ? "" : safe(remorque.getMarque().getLibelle()), TextAlignment.LEFT, background));
+            table.addCell(valueCell(safe(remorque.getImmatriculation()), TextAlignment.CENTER, background));
+            table.addCell(valueCell(formatDate(remorque.getDateMiseEnCirculation()), TextAlignment.CENTER, background));
+            table.addCell(valueCell(safe(remorque.getPtc()), TextAlignment.CENTER, background));
+            table.addCell(valueCell(formatInsuredValueOrEmpty(remorque.getValeurAssuree()), TextAlignment.RIGHT, background));
+            for (String code : codes) {
+                List<ContratGarantie> details = byCode.get(code);
+                table.addCell(guaranteeStateCell(details == null ? "" : markerFor(code, details), background));
+            }
+            BigDecimal amount = totals.getOrDefault(remorque.getId(), BigDecimal.ZERO);
+            grandTotal = grandTotal.add(amount);
+            table.addCell(valueCell(formatPremiumAmount(amount), TextAlignment.RIGHT, background).setBold());
+        }
+        table.addCell(new Cell(1, widths.length - 1).add(new Paragraph("TOTAL REMORQUES").setBold())
+                .setTextAlignment(TextAlignment.CENTER).setBorder(new SolidBorder(TABLE_BORDER, 1.2f)));
+        table.addCell(valueCell(formatPremiumAmount(grandTotal), TextAlignment.RIGHT, null).setBold());
+        document.add(table);
+        return grandTotal;
     }
 
     private void writeLegend(Document document, List<String> garantieCodes, Map<String, Integer> order, Map<String, String> labels) {
@@ -343,13 +414,12 @@ public class DevisPdfService {
 
     private boolean writeFranchises(
             Document document,
-            List<Vehicule> vehicules,
-            Map<Long, List<ContratGarantie>> garantiesByVehicule,
+            List<ContratGarantie> garanties,
             List<String> garantieCodes,
             int sectionIndex
     ) {
-        List<Usage> usages = vehicules.stream()
-                .map(Vehicule::getUsage)
+        List<Usage> usages = garanties.stream()
+                .map(this::garantieUsage)
                 .filter(usage -> usage != null)
                 .collect(Collectors.collectingAndThen(
                         Collectors.toMap(Usage::getId, usage -> usage, (a, b) -> a, LinkedHashMap::new),
@@ -360,7 +430,7 @@ public class DevisPdfService {
         List<String> codesWithFranchise = garantieCodes.stream()
                 .filter(code -> !"RC".equals(code))
                 .filter(code -> !"ASSISTANCE".equals(code))
-                .filter(code -> usages.stream().anyMatch(usage -> hasFranchise(usage, code, vehicules, garantiesByVehicule)))
+                .filter(code -> usages.stream().anyMatch(usage -> !franchiseFor(usage, code, garanties).isBlank()))
                 .toList();
         if (usages.isEmpty() || codesWithFranchise.isEmpty()) {
             return false;
@@ -387,7 +457,7 @@ public class DevisPdfService {
             DeviceRgb rowBackground = rowIndex % 2 == 0 ? null : TABLE_ROW_ALT_BG;
             table.addCell(valueCell(code, TextAlignment.CENTER, rowBackground).setBold());
             for (Usage usage : usages) {
-                String franchise = franchiseFor(usage, code, vehicules, garantiesByVehicule);
+                String franchise = franchiseFor(usage, code, garanties);
                 table.addCell(valueCell(franchise.isBlank() ? "-" : franchise, TextAlignment.CENTER, rowBackground));
             }
         }
@@ -431,7 +501,8 @@ public class DevisPdfService {
         }
         Set<Long> vehiculeIds = filter.getVehiculeIds() == null ? Set.of() : new HashSet<>(filter.getVehiculeIds());
         Set<Long> usageIds = filter.getUsageIds() == null ? Set.of() : new HashSet<>(filter.getUsageIds());
-        if (vehiculeIds.isEmpty() && usageIds.isEmpty()) {
+        boolean hasRemorqueFilter = filter.getRemorqueIds() != null && !filter.getRemorqueIds().isEmpty();
+        if (vehiculeIds.isEmpty() && usageIds.isEmpty() && !hasRemorqueFilter) {
             return vehicules;
         }
         return vehicules.stream()
@@ -448,6 +519,53 @@ public class DevisPdfService {
                 .toList();
     }
 
+    private List<Remorque> filterRemorques(Contrat contrat, DevisPdfFilterRequest filter) {
+        Set<Long> usageIds = filter == null || filter.getUsageIds() == null
+                ? Set.of() : new HashSet<>(filter.getUsageIds());
+        Set<Long> remorqueIds = filter == null || filter.getRemorqueIds() == null
+                ? Set.of() : new HashSet<>(filter.getRemorqueIds());
+        boolean filtered = !usageIds.isEmpty() || !remorqueIds.isEmpty()
+                || (filter != null && filter.getVehiculeIds() != null && !filter.getVehiculeIds().isEmpty());
+        return (contrat.getRemorques() == null ? List.<Remorque>of() : contrat.getRemorques()).stream()
+                .filter(remorque -> !Boolean.FALSE.equals(remorque.getActif()))
+                .filter(remorque -> !filtered || remorqueIds.contains(remorque.getId())
+                        || (remorque.getUsage() != null && usageIds.contains(remorque.getUsage().getId())))
+                .sorted(Comparator.comparing((Remorque remorque) -> remorque.getUsage() == null ? ""
+                                : value(remorque.getUsage().getCode(), ""), String.CASE_INSENSITIVE_ORDER)
+                        .thenComparing(remorque -> safe(remorque.getImmatriculation()), String.CASE_INSENSITIVE_ORDER)
+                        .thenComparing(Remorque::getId, Comparator.nullsLast(Long::compareTo)))
+                .toList();
+    }
+
+    private Map<Long, List<ContratGarantie>> garantiesByRemorque(Contrat contrat, List<Remorque> remorques) {
+        Set<Long> ids = remorques.stream().map(Remorque::getId).collect(Collectors.toSet());
+        Map<Long, List<ContratGarantie>> map = new LinkedHashMap<>();
+        for (ContratGarantie garantie : contrat.getGaranties() == null ? List.<ContratGarantie>of() : contrat.getGaranties()) {
+            if (garantie.getRemorque() != null && ids.contains(garantie.getRemorque().getId())) {
+                map.computeIfAbsent(garantie.getRemorque().getId(), ignored -> new ArrayList<>()).add(garantie);
+            }
+        }
+        return map;
+    }
+
+    private Map<Long, BigDecimal> totalAmountByRemorque(Contrat contrat, List<Remorque> remorques,
+            Map<Long, List<ContratGarantie>> garantiesByRemorque) {
+        if (remorques.isEmpty()) {
+            return Map.of();
+        }
+        List<ContratGarantie> garanties = garantiesByRemorque.values().stream().flatMap(Collection::stream).toList();
+        List<QuittanceResponse.TargetSummary> summaries = elementFacturableCibleService.calculer(
+                contrat, garanties, List.of(), remorques);
+        Map<Long, BigDecimal> totals = new LinkedHashMap<>();
+        for (QuittanceResponse.TargetSummary summary : summaries) {
+            Integer index = summary.getRemorqueIndex();
+            if (index != null && index >= 0 && index < remorques.size()) {
+                totals.put(remorques.get(index).getId(), nullToZero(summary.getPrimeTotale()));
+            }
+        }
+        return totals;
+    }
+
     private Map<Long, List<ContratGarantie>> garantiesByVehicule(Contrat contrat, List<Vehicule> vehicules) {
         Set<Long> vehiculeIds = vehicules.stream().map(Vehicule::getId).collect(Collectors.toSet());
         Map<Long, List<ContratGarantie>> map = new LinkedHashMap<>();
@@ -460,14 +578,19 @@ public class DevisPdfService {
         return map;
     }
 
-    private List<String> garantieCodes(Contrat contrat, List<Vehicule> vehicules, List<AssistanceContrat> assistances) {
+    private List<String> garantieCodes(Contrat contrat, List<Vehicule> vehicules, List<Remorque> remorques,
+            List<AssistanceContrat> assistances) {
         Set<Long> vehiculeIds = vehicules.stream().map(Vehicule::getId).collect(Collectors.toSet());
+        Set<Long> remorqueIds = remorques.stream().map(Remorque::getId).collect(Collectors.toSet());
         Set<String> codes = new LinkedHashSet<>();
         for (ContratGarantie garantie : contrat.getGaranties() == null ? List.<ContratGarantie>of() : contrat.getGaranties()) {
             if (garantie.getGarantie() == null || garantie.getGarantie().getCode() == null) {
                 continue;
             }
             if (garantie.getVehicule() != null && !vehiculeIds.contains(garantie.getVehicule().getId())) {
+                continue;
+            }
+            if (garantie.getRemorque() != null && !remorqueIds.contains(garantie.getRemorque().getId())) {
                 continue;
             }
             if (isSelectedGarantie(garantie)) {
@@ -589,19 +712,14 @@ public class DevisPdfService {
                 || nullToZero(garantie.getFranchiseMinimale()).compareTo(BigDecimal.ZERO) != 0;
     }
 
-    private boolean hasFranchise(Usage usage, String code, List<Vehicule> vehicules, Map<Long, List<ContratGarantie>> garantiesByVehicule) {
-        return vehicules.stream()
-                .filter(vehicule -> sameUsage(usage, vehicule.getUsage()))
-                .flatMap(vehicule -> garantiesByVehicule.getOrDefault(vehicule.getId(), List.of()).stream())
-                .filter(garantie -> garantie.getGarantie() != null && code.equalsIgnoreCase(garantie.getGarantie().getCode()))
-                .anyMatch(garantie -> nullToZero(garantie.getTauxFranchise()).compareTo(BigDecimal.ZERO) > 0
-                        || nullToZero(garantie.getFranchiseMinimale()).compareTo(BigDecimal.ZERO) > 0);
+    private Usage garantieUsage(ContratGarantie garantie) {
+        return garantie.getVehicule() != null ? garantie.getVehicule().getUsage()
+                : garantie.getRemorque() != null ? garantie.getRemorque().getUsage() : null;
     }
 
-    private String franchiseFor(Usage usage, String code, List<Vehicule> vehicules, Map<Long, List<ContratGarantie>> garantiesByVehicule) {
-        return vehicules.stream()
-                .filter(vehicule -> sameUsage(usage, vehicule.getUsage()))
-                .flatMap(vehicule -> garantiesByVehicule.getOrDefault(vehicule.getId(), List.of()).stream())
+    private String franchiseFor(Usage usage, String code, List<ContratGarantie> garanties) {
+        return garanties.stream()
+                .filter(garantie -> sameUsage(usage, garantieUsage(garantie)))
                 .filter(garantie -> garantie.getGarantie() != null && code.equalsIgnoreCase(garantie.getGarantie().getCode()))
                 .map(this::franchiseText)
                 .filter(value -> !value.isBlank())

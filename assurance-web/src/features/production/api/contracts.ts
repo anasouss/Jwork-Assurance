@@ -257,7 +257,7 @@ export const contractApi = {
 
   async downloadDevisPdf(
     contratId: string,
-    filter?: { vehiculeIds?: string[]; usageIds?: string[] }
+    filter?: { vehiculeIds?: string[]; remorqueIds?: string[]; usageIds?: string[] }
   ) {
     return apiFetchBlob(`/api/v1/contrats/${contratId}/devis-pdf`, {
       method: "POST",

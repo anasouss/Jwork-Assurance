@@ -1,0 +1,148 @@
+package com.assurance.service;
+
+import com.assurance.dto.request.DevisPdfFilterRequest;
+import com.assurance.dto.response.QuittanceResponse;
+import com.assurance.entity.Contrat;
+import com.assurance.entity.ContratGarantie;
+import com.assurance.entity.Garantie;
+import com.assurance.entity.Marque;
+import com.assurance.entity.Remorque;
+import com.assurance.entity.Usage;
+import com.assurance.entity.Vehicule;
+import com.assurance.repository.ContratRepository;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.rendering.PDFRenderer;
+import org.apache.pdfbox.text.PDFTextStripper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import javax.imageio.ImageIO;
+import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+class DevisPdfServiceTest {
+    private final ContratRepository contrats = mock(ContratRepository.class);
+    private final ElementFacturableCibleService amounts = mock(ElementFacturableCibleService.class);
+    private final DevisPdfService service = new DevisPdfService(contrats, amounts, new RichTextPdfRenderer());
+    private Contrat contrat;
+
+    @TempDir
+    Path previews;
+
+    @BeforeEach
+    void setUp() {
+        contrat = Contrat.builder().prospection(true).numeroDevis("DEV26-TEST")
+                .dateEffet(LocalDate.of(2027, 1, 1)).dateEcheance(LocalDate.of(2027, 12, 31)).build();
+        contrat.setId(10L);
+        Usage vehicleUsage = Usage.builder().code("C2").libelle("Transport").build();
+        vehicleUsage.setId(1L);
+        Vehicule vehicle = Vehicule.builder().contrat(contrat).usage(vehicleUsage).immatriculation("VEHICLE-001").build();
+        vehicle.setId(20L);
+        contrat.getVehicules().add(vehicle);
+        Usage trailerUsage = Usage.builder().code("REMORQUE").libelle("Remorque").build();
+        trailerUsage.setId(2L);
+        Remorque trailer = trailer(30L, "TRAILER-001", trailerUsage);
+        contrat.getRemorques().add(trailer);
+        Garantie garantie = Garantie.builder().code("DV").libelle("Dommages au vehicule").build();
+        garantie.setId(40L);
+        contrat.getGaranties().add(ContratGarantie.builder().contrat(contrat).vehicule(vehicle)
+                .garantie(garantie).prime(new BigDecimal("1000")).build());
+        contrat.getGaranties().add(ContratGarantie.builder().contrat(contrat).remorque(trailer)
+                .garantie(garantie).prime(new BigDecimal("200")).tauxFranchise(new BigDecimal("3"))
+                .franchiseMinimale(new BigDecimal("1000")).build());
+        when(contrats.findByAgenceIdAndId(1L, 10L)).thenReturn(Optional.of(contrat));
+        when(amounts.calculer(any(), any(), any(), any())).thenAnswer(invocation -> {
+            List<Vehicule> vehicles = invocation.getArgument(2);
+            List<Remorque> trailers = invocation.getArgument(3);
+            List<QuittanceResponse.TargetSummary> results = new ArrayList<>();
+            for (int index = 0; index < vehicles.size(); index++) {
+                results.add(QuittanceResponse.TargetSummary.builder().kind("VEHICULE").vehiculeIndex(index)
+                        .primeTotale(new BigDecimal("1000.00")).build());
+            }
+            for (int index = 0; index < trailers.size(); index++) {
+                results.add(QuittanceResponse.TargetSummary.builder().kind("REMORQUE").remorqueIndex(index)
+                        .primeTotale(new BigDecimal("200.00")).build());
+            }
+            return results;
+        });
+    }
+
+    @Test
+    void completeProposalIncludesTrailerValueGuaranteesDeductiblesAndCombinedTotal() throws Exception {
+        byte[] bytes = service.generate(1L, 10L, null);
+        try (PDDocument pdf = PDDocument.load(bytes)) {
+            String text = new PDFTextStripper().getText(pdf);
+            assertThat(text).contains("VEHICLE-001", "TRAILER-001", "Remorques", "Valeur assurée", "900 000,00",
+                    "TOTAL VEHICULES", "TOTAL REMORQUES", "TOTAL GENERAL", "1 200,00", "Usage REMORQUE", "minimum 1 000 DH");
+            Files.write(previews.resolve("devis-trailers.pdf"), bytes);
+            ImageIO.write(new PDFRenderer(pdf).renderImageWithDPI(0, 130), "png", previews.resolve("devis-trailers.png").toFile());
+        }
+    }
+
+    @Test
+    void trailerOnlySelectionDoesNotIncludeVehicles() throws Exception {
+        var filter = new DevisPdfFilterRequest();
+        filter.setRemorqueIds(List.of(30L));
+        assertThat(text(filter)).contains("TRAILER-001", "200,00").doesNotContain("VEHICLE-001", "TOTAL VEHICULES");
+    }
+
+    @Test
+    void vehicleOnlySelectionDoesNotIncludeTrailersOrTheirGuarantees() throws Exception {
+        var filter = new DevisPdfFilterRequest();
+        filter.setVehiculeIds(List.of(20L));
+        assertThat(text(filter)).contains("VEHICLE-001").doesNotContain("TRAILER-001", "Usage REMORQUE");
+    }
+
+    @Test
+    void usageSelectionIncludesMatchingTrailersAndExcludesInactiveOnes() throws Exception {
+        Remorque inactive = trailer(31L, "INACTIVE-TRAILER", contrat.getRemorques().iterator().next().getUsage());
+        inactive.setActif(false);
+        contrat.getRemorques().add(inactive);
+        var filter = new DevisPdfFilterRequest();
+        filter.setUsageIds(List.of(2L));
+        assertThat(text(filter)).contains("TRAILER-001").doesNotContain("VEHICLE-001", "INACTIVE-TRAILER");
+    }
+
+    @Test
+    void largeTrailerTableContinuesAcrossLandscapePages() throws Exception {
+        Usage usage = contrat.getRemorques().iterator().next().getUsage();
+        for (int index = 2; index <= 70; index++) {
+            contrat.getRemorques().add(trailer(30L + index, "TRAILER-" + String.format("%03d", index), usage));
+        }
+        byte[] bytes = service.generate(1L, 10L, null);
+        try (PDDocument pdf = PDDocument.load(bytes)) {
+            assertThat(pdf.getNumberOfPages()).isGreaterThan(1);
+            assertThat(new PDFTextStripper().getText(pdf)).contains("TRAILER-070", "TOTAL REMORQUES", "15 000,00");
+            for (int page = 0; page < pdf.getNumberOfPages(); page++) {
+                assertThat(pdf.getPage(page).getMediaBox().getWidth()).isGreaterThan(pdf.getPage(page).getMediaBox().getHeight());
+                ImageIO.write(new PDFRenderer(pdf).renderImageWithDPI(page, 100), "png",
+                        previews.resolve("devis-multipage-" + page + ".png").toFile());
+            }
+        }
+    }
+
+    private Remorque trailer(Long id, String plate, Usage usage) {
+        Remorque trailer = Remorque.builder().contrat(contrat).usage(usage).immatriculation(plate)
+                .marque(Marque.builder().libelle("KRONE").build()).ptc("32")
+                .dateMiseEnCirculation(LocalDate.of(2024, 6, 12)).valeurAssuree(new BigDecimal("900000")).build();
+        trailer.setId(id);
+        return trailer;
+    }
+
+    private String text(DevisPdfFilterRequest filter) throws Exception {
+        try (PDDocument pdf = PDDocument.load(service.generate(1L, 10L, filter))) {
+            return new PDFTextStripper().getText(pdf);
+        }
+    }
+}

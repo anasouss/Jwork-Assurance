@@ -23,6 +23,7 @@ export function ProspectionPdfDialog({
 }) {
   const [scope, setScope] = useState<DevisScope>("all");
   const [selectedVehicules, setSelectedVehicules] = useState<string[]>([]);
+  const [selectedRemorques, setSelectedRemorques] = useState<string[]>([]);
   const [selectedUsages, setSelectedUsages] = useState<string[]>([]);
   const [generating, setGenerating] = useState(false);
   const detail = useQuery({
@@ -34,8 +35,8 @@ export function ProspectionPdfDialog({
 
   const generatePdf = async () => {
     if (!contratId) return;
-    if (scope === "vehicles" && selectedVehicules.length === 0) {
-      toast.error("Sélectionnez au moins un véhicule");
+    if (scope === "vehicles" && selectedVehicules.length === 0 && selectedRemorques.length === 0) {
+      toast.error("Sélectionnez au moins un véhicule ou une remorque");
       return;
     }
     if (scope === "usages" && selectedUsages.length === 0) {
@@ -51,6 +52,7 @@ export function ProspectionPdfDialog({
     try {
       const blob = await contractApi.downloadDevisPdf(contratId, {
         vehiculeIds: scope === "vehicles" ? selectedVehicules : undefined,
+        remorqueIds: scope === "vehicles" ? selectedRemorques : undefined,
         usageIds: scope === "usages" ? selectedUsages : undefined,
       });
       const url = URL.createObjectURL(blob);
@@ -77,22 +79,42 @@ export function ProspectionPdfDialog({
           </div>
         ) : (
           <RadioGroup value={scope} onValueChange={(value) => setScope(value as DevisScope)}>
-            <RadioOption value="all" label="Tous les véhicules" />
-            <RadioOption value="vehicles" label="Véhicules spécifiques" />
+            <RadioOption value="all" label="Tous les véhicules et remorques" />
+            <RadioOption value="vehicles" label="Sélection spécifique" />
             {scope === "vehicles" ? (
-              <Checklist
-                emptyText="Aucun véhicule."
-                items={(detail.data?.vehicules ?? []).map((vehicule) => ({
-                  id: vehicule.vehiculeId,
-                  label: vehicleLabel(vehicule),
-                }))}
-                values={selectedVehicules}
-                onChange={setSelectedVehicules}
-              />
+              <div className="grid max-h-[50vh] gap-3 overflow-y-auto">
+                <p className="ml-7 text-sm font-medium">Véhicules</p>
+                <Checklist
+                  emptyText="Aucun véhicule."
+                  items={(detail.data?.vehicules ?? []).map((vehicule) => ({
+                    id: vehicule.vehiculeId,
+                    label: vehicleLabel(vehicule),
+                  }))}
+                  values={selectedVehicules}
+                  onChange={setSelectedVehicules}
+                />
+                {(detail.data?.remorques?.length ?? 0) > 0 ? (
+                  <>
+                    <p className="ml-7 text-sm font-medium">Remorques</p>
+                    <Checklist
+                      emptyText="Aucune remorque."
+                      items={(detail.data?.remorques ?? []).map((remorque) => ({
+                        id: remorque.remorqueId,
+                        label: [remorque.marque, remorque.immatriculation].filter(Boolean).join(" - ")
+                          || `Remorque #${remorque.remorqueId}`,
+                      }))}
+                      values={selectedRemorques}
+                      onChange={setSelectedRemorques}
+                    />
+                  </>
+                ) : null}
+              </div>
             ) : null}
             <RadioOption value="usages" label="Usages spécifiques" />
             {scope === "usages" ? (
-              <Checklist emptyText="Aucun usage." items={usageOptions} values={selectedUsages} onChange={setSelectedUsages} />
+              <div className="max-h-[50vh] overflow-y-auto">
+                <Checklist emptyText="Aucun usage." items={usageOptions} values={selectedUsages} onChange={setSelectedUsages} />
+              </div>
             ) : null}
           </RadioGroup>
         )}
@@ -122,7 +144,7 @@ function Checklist({
     return <div className="ml-7 rounded-md border px-3 py-4 text-sm text-muted-foreground">{emptyText}</div>;
   }
   return (
-    <div className="ml-7 grid max-h-64 gap-2 overflow-y-auto rounded-md border bg-background p-3">
+    <div className="ml-7 grid gap-2 rounded-md border bg-background p-3">
       {items.map((item) => {
         const checked = values.includes(item.id);
         return (
@@ -152,9 +174,9 @@ function RadioOption({ value, label }: { value: DevisScope; label: string }) {
 
 function uniqueUsages(contrat?: ContratSummary) {
   const map = new Map<string, string>();
-  for (const vehicule of contrat?.vehicules ?? []) {
-    if (vehicule.usageId) {
-      map.set(vehicule.usageId, vehicule.usageCode ?? vehicule.usageLibelle ?? "Sans usage");
+  for (const target of [...(contrat?.vehicules ?? []), ...(contrat?.remorques ?? [])]) {
+    if (target.usageId) {
+      map.set(target.usageId, target.usageCode ?? target.usageLibelle ?? "Sans usage");
     }
   }
   return [...map.entries()].map(([id, label]) => ({ id, label }));

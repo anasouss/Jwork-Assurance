@@ -114,18 +114,9 @@ public class DevisPdfService {
 
             writeHeader(document);
             writeContext(document, contrat);
-            BigDecimal vehicleTotal = vehicules.isEmpty() ? BigDecimal.ZERO
-                    : writeTarif(document, vehicules, garantiesByVehicule, totalAmountByVehicule,
-                            assistanceProductsByVehicule, garantieCodes, hasDcCapitalColumn, !remorques.isEmpty());
-            if (!remorques.isEmpty()) {
-                BigDecimal trailerTotal = writeRemorquesTarif(document, remorques, garantiesByRemorque,
-                        totalAmountByRemorque, garantieCodes);
-                Table total = new Table(new float[]{5, 1}).setWidth(UnitValue.createPercentValue(100));
-                total.addCell(valueCell("TOTAL GENERAL", TextAlignment.RIGHT, TABLE_HEADER_BG).setBold());
-                total.addCell(valueCell(formatPremiumAmount(vehicleTotal.add(trailerTotal)), TextAlignment.RIGHT,
-                        TABLE_HEADER_BG).setBold());
-                document.add(total);
-            }
+            writeTarif(document, vehicules, garantiesByVehicule, totalAmountByVehicule,
+                    assistanceProductsByVehicule, garantieCodes, hasDcCapitalColumn,
+                    remorques, garantiesByRemorque, totalAmountByRemorque);
             writeLegend(document, garantieCodes, garantieOrder, garantieLabels);
 
             int sectionIndex = 2;
@@ -203,7 +194,7 @@ public class DevisPdfService {
         document.add(new Paragraph(" ").setMarginBottom(2));
     }
 
-    private BigDecimal writeTarif(
+    private void writeTarif(
             Document document,
             List<Vehicule> vehicules,
             Map<Long, List<ContratGarantie>> garantiesByVehicule,
@@ -211,11 +202,14 @@ public class DevisPdfService {
             Map<Long, Set<String>> assistanceProductsByVehicule,
             List<String> garantieCodes,
             boolean hasDcCapitalColumn,
-            boolean hasRemorques
+            List<Remorque> remorques,
+            Map<Long, List<ContratGarantie>> garantiesByRemorque,
+            Map<Long, BigDecimal> totalAmountByRemorque
     ) {
         List<String> codes = garantieCodes.isEmpty() ? List.of("-") : garantieCodes;
         boolean showInsuredSeats = vehicules.stream().anyMatch(this::isSchoolTransportVehicle);
-        boolean showPfOrPtc = vehicules.stream().anyMatch(vehicule -> !pfOrPtc(vehicule).isBlank());
+        boolean showPfOrPtc = vehicules.stream().anyMatch(vehicule -> !pfOrPtc(vehicule).isBlank())
+                || remorques.stream().anyMatch(remorque -> !safe(remorque.getPtc()).isBlank());
         boolean showEnergy = vehicules.stream()
                 .map(Vehicule::getCarburant)
                 .anyMatch(carburant -> carburant != null && !carburant.isBlank());
@@ -243,31 +237,31 @@ public class DevisPdfService {
         }
 
         Table table = new Table(widths).setWidth(UnitValue.createPercentValue(100));
-        table.addCell(headerCell("Usage", 2, 1));
-        table.addCell(headerCell("Marque", 2, 1));
-        table.addCell(headerCell("N°\nd'immatric", 2, 1));
-        table.addCell(headerCell("Date de\nMC", 2, 1));
+        table.addHeaderCell(headerCell("Usage", 2, 1));
+        table.addHeaderCell(headerCell("Marque", 2, 1));
+        table.addHeaderCell(headerCell("N°\nd'immatric", 2, 1));
+        table.addHeaderCell(headerCell("Date de\nMC", 2, 1));
         if (showPfOrPtc) {
-            table.addCell(headerCell("PF/PTC", 2, 1));
+            table.addHeaderCell(headerCell("PF/PTC", 2, 1));
         }
         if (showInsuredSeats) {
-            table.addCell(stackedHeaderCell("Nbre", "Places", 2, 1));
+            table.addHeaderCell(stackedHeaderCell("Nbre", "Places", 2, 1));
         }
         if (showEnergy) {
-            table.addCell(headerCell("ENERGIE", 2, 1));
+            table.addHeaderCell(headerCell("ENERGIE", 2, 1));
         }
-        table.addCell(headerCell("VALEURS", 1, valuesColumnsCount));
-        table.addCell(headerCell("GARANTIES ASSURÉES", 1, guaranteeColumnsCount).setBackgroundColor(GUARANTEE_GROUP_BG));
-        table.addCell(headerCell("Montant total", 2, 1));
+        table.addHeaderCell(headerCell("VALEURS", 1, valuesColumnsCount));
+        table.addHeaderCell(headerCell("GARANTIES ASSURÉES", 1, guaranteeColumnsCount).setBackgroundColor(GUARANTEE_GROUP_BG));
+        table.addHeaderCell(headerCell("Montant total", 2, 1));
 
-        table.addCell(headerCell("Valeur à\nNeuf", 1, 1));
-        table.addCell(headerCell("Valeur\nVénale", 1, 1));
-        table.addCell(headerCell("Valeur des\nglaces", 1, 1));
+        table.addHeaderCell(headerCell("Valeur à\nNeuf", 1, 1));
+        table.addHeaderCell(headerCell("Valeur\nVénale", 1, 1));
+        table.addHeaderCell(headerCell("Valeur des\nglaces", 1, 1));
         if (hasDcCapitalColumn) {
-            table.addCell(headerCell("Capital\nDC", 1, 1));
+            table.addHeaderCell(headerCell("Capital\nDC", 1, 1));
         }
         for (String code : codes) {
-            table.addCell(guaranteeCodeHeaderCell(code));
+            table.addHeaderCell(guaranteeCodeHeaderCell(code));
         }
 
         BigDecimal grandTotal = BigDecimal.ZERO;
@@ -319,43 +313,9 @@ public class DevisPdfService {
             table.addCell(valueCell(formatPremiumAmount(vehicleTotal), TextAlignment.RIGHT, rowBackground).setBold());
         }
 
-        table.addCell(new Cell(1, totalColumns - 1)
-                .add(new Paragraph(hasRemorques ? "TOTAL VEHICULES" : "TOTAL").setBold())
-                .setTextAlignment(TextAlignment.CENTER)
-                .setBorder(new SolidBorder(TABLE_BORDER, 1.2f)));
-        table.addCell(valueCell(formatPremiumAmount(grandTotal), TextAlignment.RIGHT, null).setBold());
-        document.add(table);
-        document.add(new Paragraph(" "));
-        return grandTotal;
-    }
-
-    private BigDecimal writeRemorquesTarif(
-            Document document,
-            List<Remorque> remorques,
-            Map<Long, List<ContratGarantie>> garantiesByRemorque,
-            Map<Long, BigDecimal> totals,
-            List<String> garantieCodes
-    ) {
-        List<String> codes = garantieCodes.stream().filter(code -> !"ASSISTANCE".equals(code)).toList();
-        document.add(new Paragraph("Remorques").setBold().setFontSize(10).setKeepWithNext(true));
-        float[] widths = new float[7 + codes.size()];
-        Arrays.fill(widths, 1f);
-        widths[0] = 1.5f;
-        widths[2] = 1.6f;
-        widths[5] = 1.6f;
-        widths[widths.length - 1] = 1.5f;
-        Table table = new Table(widths).setWidth(UnitValue.createPercentValue(100));
-        for (String label : List.of("Usage", "Marque", "N° d'immatric", "Date de MC", "PTC", "Valeur assurée")) {
-            table.addHeaderCell(headerCell(label, 1, 1));
-        }
-        for (String code : codes) {
-            table.addHeaderCell(guaranteeCodeHeaderCell(code));
-        }
-        table.addHeaderCell(headerCell("Montant total", 1, 1));
-        BigDecimal grandTotal = BigDecimal.ZERO;
         for (int index = 0; index < remorques.size(); index++) {
             Remorque remorque = remorques.get(index);
-            DeviceRgb background = index % 2 == 0 ? null : TABLE_ROW_ALT_BG;
+            DeviceRgb background = (vehicules.size() + index) % 2 == 0 ? null : TABLE_ROW_ALT_BG;
             Map<String, List<ContratGarantie>> byCode = garantiesByRemorque.getOrDefault(remorque.getId(), List.of())
                     .stream().filter(this::isSelectedGarantie)
                     .collect(Collectors.groupingBy(g -> g.getGarantie().getCode().toUpperCase(Locale.ROOT)));
@@ -364,21 +324,36 @@ public class DevisPdfService {
             table.addCell(valueCell(remorque.getMarque() == null ? "" : safe(remorque.getMarque().getLibelle()), TextAlignment.LEFT, background));
             table.addCell(valueCell(safe(remorque.getImmatriculation()), TextAlignment.CENTER, background));
             table.addCell(valueCell(formatDate(remorque.getDateMiseEnCirculation()), TextAlignment.CENTER, background));
-            table.addCell(valueCell(safe(remorque.getPtc()), TextAlignment.CENTER, background));
-            table.addCell(valueCell(formatInsuredValueOrEmpty(remorque.getValeurAssuree()), TextAlignment.RIGHT, background));
+            if (showPfOrPtc) {
+                table.addCell(valueCell(safe(remorque.getPtc()), TextAlignment.CENTER, background));
+            }
+            if (showInsuredSeats) {
+                table.addCell(valueCell("", TextAlignment.CENTER, background));
+            }
+            if (showEnergy) {
+                table.addCell(valueCell("", TextAlignment.CENTER, background));
+            }
+            table.addCell(new Cell(1, 3)
+                    .add(new Paragraph("Valeur assurée : " + formatInsuredValueOrEmpty(remorque.getValeurAssuree())))
+                    .setFontSize(8.5f).setTextAlignment(TextAlignment.CENTER)
+                    .setBorder(new SolidBorder(TABLE_BORDER, 1)).setPadding(3)
+                    .setBackgroundColor(background == null ? new DeviceRgb(255, 255, 255) : background));
+            if (hasDcCapitalColumn) {
+                table.addCell(valueCell(formatInsuredValueOrEmpty(capitalFor(byCode.get("DC"))), TextAlignment.CENTER, background));
+            }
             for (String code : codes) {
                 List<ContratGarantie> details = byCode.get(code);
                 table.addCell(guaranteeStateCell(details == null ? "" : markerFor(code, details), background));
             }
-            BigDecimal amount = totals.getOrDefault(remorque.getId(), BigDecimal.ZERO);
+            BigDecimal amount = totalAmountByRemorque.getOrDefault(remorque.getId(), BigDecimal.ZERO);
             grandTotal = grandTotal.add(amount);
             table.addCell(valueCell(formatPremiumAmount(amount), TextAlignment.RIGHT, background).setBold());
         }
-        table.addCell(new Cell(1, widths.length - 1).add(new Paragraph("TOTAL REMORQUES").setBold())
+        table.addCell(new Cell(1, totalColumns - 1).add(new Paragraph("TOTAL GENERAL").setBold())
                 .setTextAlignment(TextAlignment.CENTER).setBorder(new SolidBorder(TABLE_BORDER, 1.2f)));
         table.addCell(valueCell(formatPremiumAmount(grandTotal), TextAlignment.RIGHT, null).setBold());
         document.add(table);
-        return grandTotal;
+        document.add(new Paragraph(" "));
     }
 
     private void writeLegend(Document document, List<String> garantieCodes, Map<String, Integer> order, Map<String, String> labels) {

@@ -83,8 +83,11 @@ class DevisPdfServiceTest {
         byte[] bytes = service.generate(1L, 10L, null);
         try (PDDocument pdf = PDDocument.load(bytes)) {
             String text = new PDFTextStripper().getText(pdf);
-            assertThat(text).contains("VEHICLE-001", "TRAILER-001", "Remorques", "Valeur assurée", "900 000,00",
-                    "TOTAL VEHICULES", "TOTAL REMORQUES", "TOTAL GENERAL", "1 200,00", "Usage REMORQUE", "minimum 1 000 DH");
+            assertThat(text).contains("VEHICLE-001", "TRAILER-001", "Valeur assurée : 900 000,00",
+                    "TOTAL GENERAL", "1 200,00", "Usage REMORQUE", "minimum 1 000 DH")
+                    .doesNotContain("TOTAL VEHICULES", "TOTAL REMORQUES");
+            assertThat(text.indexOf("TRAILER-001")).isGreaterThan(text.indexOf("VEHICLE-001"));
+            assertThat(text.indexOf("TOTAL GENERAL")).isEqualTo(text.lastIndexOf("TOTAL GENERAL"));
             Files.write(previews.resolve("devis-trailers.pdf"), bytes);
             ImageIO.write(new PDFRenderer(pdf).renderImageWithDPI(0, 130), "png", previews.resolve("devis-trailers.png").toFile());
         }
@@ -123,7 +126,8 @@ class DevisPdfServiceTest {
         byte[] bytes = service.generate(1L, 10L, null);
         try (PDDocument pdf = PDDocument.load(bytes)) {
             assertThat(pdf.getNumberOfPages()).isGreaterThan(1);
-            assertThat(new PDFTextStripper().getText(pdf)).contains("TRAILER-070", "TOTAL REMORQUES", "15 000,00");
+            assertThat(new PDFTextStripper().getText(pdf)).contains("TRAILER-070", "TOTAL GENERAL", "15 000,00")
+                    .doesNotContain("TOTAL VEHICULES", "TOTAL REMORQUES");
             for (int page = 0; page < pdf.getNumberOfPages(); page++) {
                 assertThat(pdf.getPage(page).getMediaBox().getWidth()).isGreaterThan(pdf.getPage(page).getMediaBox().getHeight());
                 ImageIO.write(new PDFRenderer(pdf).renderImageWithDPI(page, 100), "png",

@@ -41,6 +41,7 @@ export function targetQuittanceSummary(
   const corpLine = quittanceLine(preview, "CORPOREL");
   const evcatLine = quittanceLine(preview, "EVCAT");
   const targetLines = (preview.garanties ?? []).filter((line) => previewLineMatchesTarget(line, target));
+  if (targetLines.length === 0 || targetLines.some((line) => line.primeNette == null)) return {};
   const autoNet = roundMoney(sumPreviewLines(targetLines.filter((line) => !isPersonnePreviewLine(line))));
   const pta = roundMoney(sumPreviewLines(targetLines.filter(isPersonnePreviewLine)));
   const evcat = proportionalAmount(evcatLine?.primeNette, autoNet, autoLine?.primeNette);

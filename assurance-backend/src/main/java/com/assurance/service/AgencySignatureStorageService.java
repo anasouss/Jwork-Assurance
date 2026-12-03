@@ -2,6 +2,7 @@ package com.assurance.service;
 
 import com.assurance.exception.BadRequestException;
 import com.assurance.exception.ResourceNotFoundException;
+import com.assurance.service.upload.UploadImageReader;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
@@ -107,10 +108,7 @@ public class AgencySignatureStorageService {
             throw new BadRequestException("La signature doit être au format PNG ou JPEG");
         }
         try {
-            BufferedImage source = ImageIO.read(file.getInputStream());
-            if (source == null || source.getWidth() < 32 || source.getHeight() < 16) {
-                throw new BadRequestException("Le fichier image est invalide ou trop petit");
-            }
+            BufferedImage source = UploadImageReader.readForResize(file, 32, 16, MAX_WIDTH, MAX_HEIGHT);
             double ratio = Math.min(1d, Math.min(
                     (double) MAX_WIDTH / source.getWidth(),
                     (double) MAX_HEIGHT / source.getHeight()

@@ -2,6 +2,7 @@ package com.assurance.service;
 
 import com.assurance.exception.BadRequestException;
 import com.assurance.exception.ResourceNotFoundException;
+import com.assurance.service.upload.UploadImageReader;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
@@ -106,10 +107,7 @@ public class AgencyLogoStorageService {
             throw new BadRequestException("Le logo doit être au format PNG ou JPEG");
         }
         try {
-            BufferedImage source = ImageIO.read(file.getInputStream());
-            if (source == null || source.getWidth() < 32 || source.getHeight() < 32) {
-                throw new BadRequestException("Le fichier image est invalide ou trop petit");
-            }
+            BufferedImage source = UploadImageReader.readForResize(file, 32, 32, MAX_LOGO_WIDTH, MAX_LOGO_HEIGHT);
             double ratio = Math.min(1d, Math.min(
                     (double) MAX_LOGO_WIDTH / source.getWidth(),
                     (double) MAX_LOGO_HEIGHT / source.getHeight()

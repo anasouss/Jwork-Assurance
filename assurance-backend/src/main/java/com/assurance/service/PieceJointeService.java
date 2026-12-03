@@ -9,6 +9,7 @@ import com.assurance.activity.ActivityValues;
 import com.assurance.activity.BusinessActivityRecorder;
 import com.assurance.activity.ContractActivity;
 import com.assurance.activity.DocumentActivity;
+import com.assurance.service.upload.UploadImageReader;
 import com.assurance.dto.request.UpsertTypePieceJointeRequest;
 import com.assurance.dto.response.PieceJointeResponse;
 import com.assurance.dto.response.PiecesJointesContratResponse;
@@ -727,41 +728,37 @@ public class PieceJointeService {
 
     private void validateFiles(List<MultipartFile> files) {
         if (files == null || files.isEmpty() || files.stream().allMatch(MultipartFile::isEmpty)) throw new BadRequestException("Aucun fichier selectionne");
+        if (files.size() > 20) throw new BadRequestException("Envoi limite a 20 fichiers");
         long size = 0;
+        long imagePixels = 0;
         for (MultipartFile file : files) {
             size += file.getSize();
             if (file.getSize() > 30L * 1024 * 1024) throw new BadRequestException("Fichier limite a 30 Mo");
             if (!file.isEmpty() && (file.getContentType() == null || !Set.of("application/pdf", "image/jpeg", "image/png").contains(file.getContentType()))) {
                 throw new BadRequestException("Formats acceptes : PDF, JPEG et PNG");
             }
-            if (!file.isEmpty()) validateFileContent(file);
+            if (!file.isEmpty()) {
+                long pixels = validateFileContent(file);
+                if (files.size() > 1) {
+                    imagePixels += pixels;
+                    if (imagePixels > UploadImageReader.MAX_PIXELS) {
+                        throw new BadRequestException("Les images de cet envoi depassent 40 megapixels au total");
+                    }
+                }
+            }
         }
         if (size > 30L * 1024 * 1024) throw new BadRequestException("Envoi limite a 30 Mo");
     }
 
-    private void validateFileContent(MultipartFile file) {
+    private long validateFileContent(MultipartFile file) {
         try {
             if (MediaType.APPLICATION_PDF_VALUE.equals(file.getContentType())) {
                 try (PDDocument pdf = PDDocument.load(file.getBytes())) {
                     if (pdf.getNumberOfPages() == 0) throw new BadRequestException("PDF vide");
                 }
+                return 0;
             } else {
-                try (var raw = file.getInputStream(); var input = javax.imageio.ImageIO.createImageInputStream(raw)) {
-                    var readers = javax.imageio.ImageIO.getImageReaders(input);
-                    if (!readers.hasNext()) throw new BadRequestException("Image invalide");
-                    var reader = readers.next();
-                    try {
-                        reader.setInput(input);
-                        String format = reader.getFormatName();
-                        boolean correctType = "image/png".equals(file.getContentType()) ? "png".equalsIgnoreCase(format)
-                                : "JPEG".equalsIgnoreCase(format);
-                        if (!correctType || (long) reader.getWidth(0) * reader.getHeight(0) > 40_000_000L) {
-                            throw new BadRequestException("Image invalide ou trop grande");
-                        }
-                    } finally {
-                        reader.dispose();
-                    }
-                }
+                return UploadImageReader.inspect(file).pixels();
             }
         } catch (IOException | IllegalArgumentException error) {
             throw new BadRequestException("Le contenu du fichier ne correspond pas a un PDF ou une image valide");

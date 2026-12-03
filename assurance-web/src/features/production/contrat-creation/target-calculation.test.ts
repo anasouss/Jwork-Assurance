@@ -21,6 +21,28 @@ function quittance(overrides: Partial<QuittancePreview> = {}): QuittancePreview 
 }
 
 describe("contract target calculations", () => {
+  it("does not display zero totals for a trailer without a matching calculation", () => {
+    const preview = quittance({
+      garanties: [{ garantieId: "1", vehiculeIndex: 0, primeNette: 100 }],
+    });
+    expect(targetQuittanceSummary(preview, { kind: "remorque", index: 0 })).toEqual({});
+  });
+
+  it("does not turn an uncalculated trailer premium into a zero total", () => {
+    const preview = quittance({ garanties: [{ garantieId: "1", remorqueIndex: 0 }] });
+    expect(targetQuittanceSummary(preview, { kind: "remorque", index: 0 })).toEqual({});
+  });
+
+  it("preserves a genuinely calculated zero trailer total from the backend", () => {
+    const preview = quittance({
+      targetSummaries: [{ kind: "REMORQUE", remorqueIndex: 0, automobilePrimeNette: 0, primeTotale: 0 }],
+    });
+    expect(targetQuittanceSummary(preview, { kind: "remorque", index: 0 })).toMatchObject({
+      totalNet: 0,
+      totalAPayer: 0,
+    });
+  });
+
   it("uses the backend target summary without recomputing its values", () => {
     const preview = quittance({
       targetSummaries: [{

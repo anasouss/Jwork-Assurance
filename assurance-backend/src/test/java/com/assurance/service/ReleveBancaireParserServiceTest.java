@@ -10,10 +10,39 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ReleveBancaireParserServiceTest {
 
     private final ReleveBancaireParserService service = new ReleveBancaireParserService();
+
+    @Test
+    void rejectsTooManyCsvColumnsAndExcessiveCellText() throws Exception {
+        Path file = temporaryDirectory.resolve("wide.csv");
+        Files.writeString(file, "A;".repeat(256) + "Z\n");
+        assertThatThrownBy(() -> service.parse(file, FormatReleveBancaire.CSV, new ConfigurationImportReleveBancaireRequest()))
+                .isInstanceOf(com.assurance.exception.BadRequestException.class);
+        Files.writeString(file, "Header\n" + "x".repeat(32768));
+        assertThatThrownBy(() -> service.parse(file, FormatReleveBancaire.CSV, new ConfigurationImportReleveBancaireRequest()))
+                .isInstanceOf(com.assurance.exception.BadRequestException.class).hasMessageContaining("Texte trop volumineux");
+    }
+
+    @Test
+    void preservesBomCrLfQuotedNewlinesAndEscapedQuotes() throws Exception {
+        Path file = temporaryDirectory.resolve("quoted.csv");
+        Files.writeString(file, "\uFEFFDate;Libellé;Crédit\r\n10/08/2026;\"Client \"\"A\"\"\nSuite\";12,50\r\n");
+        var result = service.parse(file, FormatReleveBancaire.CSV, new ConfigurationImportReleveBancaireRequest());
+        assertThat(result.lines()).hasSize(1);
+        assertThat(result.lines().get(0).description()).isEqualTo("Client \"A\"\nSuite");
+    }
+
+    @Test
+    void rejectsExtremeNumericExponentsBeforeRescaling() throws Exception {
+        Path file = temporaryDirectory.resolve("exponent.csv");
+        Files.writeString(file, "Date;Libellé;Crédit\n10/08/2026;Client;1E+100000000\n");
+        assertThatThrownBy(() -> service.parse(file, FormatReleveBancaire.CSV, new ConfigurationImportReleveBancaireRequest()))
+                .isInstanceOf(com.assurance.exception.BadRequestException.class).hasMessageContaining("Montant bancaire invalide");
+    }
 
     @TempDir
     Path temporaryDirectory;

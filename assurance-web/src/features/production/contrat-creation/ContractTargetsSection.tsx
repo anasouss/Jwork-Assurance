@@ -175,7 +175,6 @@ export function ContractTargetsSection({
   showTowingExtension = false,
   prospectionMode = false,
   controleStockAttestation = true,
-  lockContractDates = false,
   maxRemorques,
   errors = {},
   openSection,
@@ -340,6 +339,7 @@ export function ContractTargetsSection({
   };
 
   const addRemorque = () => {
+    setActiveTargetPart("info");
     setRemorques((current) => {
       const next = [...current, {}];
       setActiveKey(`remorque:${next.length - 1}`);
@@ -419,6 +419,7 @@ export function ContractTargetsSection({
     const nextTarget = currentIndex >= 0 ? remorqueTargets[currentIndex + 1] : undefined;
     if (nextTarget) {
       setActiveKey(targetKey(nextTarget));
+      setActiveTargetPart("info");
       return;
     }
     onRemorquesCompleted?.();
@@ -681,7 +682,11 @@ export function ContractTargetsSection({
             {activeRemorqueTarget ? (
               <div className="grid gap-4">
               {showInfoSections ? (
-                <TargetSubsection title="Informations remorque">
+                <TargetSubsection
+                  title="Informations remorque"
+                  open={activeTargetPart === "info"}
+                  onOpenChange={() => setActiveTargetPart("info")}
+                >
                   <RemorqueForm
                     index={activeRemorqueTarget.index}
                     remorque={remorques[activeRemorqueTarget.index]}
@@ -694,13 +699,13 @@ export function ContractTargetsSection({
                     marques={marques}
                     prospectionMode={prospectionMode}
                     controleStockAttestation={controleStockAttestation}
-                    lockContractDates={lockContractDates}
                   />
                   <SectionSubmitButton
                     icon="save"
                     saving={saving}
                     loadingText={targetActionText.loading}
                     onClick={() => saveTargetSection(activeRemorqueTarget, "info", "Informations remorque", () => {
+                      setActiveTargetPart("garanties");
                       if (previewAfterInfoSave) {
                         onPreviewQuittance?.(activeRemorqueTarget);
                       }
@@ -713,6 +718,8 @@ export function ContractTargetsSection({
               <TargetSubsection
                 title="Garanties"
                 badge={`${selectedGaranties.filter((item) => sameTarget(item, activeRemorqueTarget)).length} garantie${selectedGaranties.filter((item) => sameTarget(item, activeRemorqueTarget)).length > 1 ? "s" : ""}`}
+                open={!showInfoSections || activeTargetPart === "garanties"}
+                onOpenChange={() => setActiveTargetPart("garanties")}
                 headerAction={garantiesExtraAction}
                 action={
                   <div className="flex items-center gap-2">

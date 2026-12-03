@@ -55,7 +55,7 @@ import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.VerticalAlignment;
 import org.apache.poi.ss.usermodel.Workbook;
-import org.apache.poi.ss.usermodel.WorkbookFactory;
+import com.assurance.service.upload.SpreadsheetUploadReader;
 import org.apache.poi.ss.util.CellAddress;
 import org.apache.poi.ss.util.CellRangeAddress;
 import org.apache.poi.ss.util.CellRangeAddressList;
@@ -119,7 +119,8 @@ public class VehiculeImportService {
         Contrat contrat = requireFleetDraft(agenceId, contratId);
         validateFile(file);
 
-        try (Workbook workbook = WorkbookFactory.create(file.getInputStream())) {
+        try (var uploaded = SpreadsheetUploadReader.open(file)) {
+            Workbook workbook = uploaded.workbook();
             if (workbook.getNumberOfSheets() == 0) {
                 throw new BadRequestException("Le fichier Excel ne contient aucune feuille");
             }
@@ -1145,7 +1146,7 @@ public class VehiculeImportService {
             if (!Double.isFinite(value)) {
                 throw new NumberFormatException("Non-finite monetary amount");
             }
-            return BigDecimal.valueOf(value);
+            return SpreadsheetUploadReader.boundedDecimal(Double.toString(value));
         }
         if (type != CellType.STRING) {
             throw new NumberFormatException("Unsupported monetary cell type");
@@ -1172,7 +1173,7 @@ public class VehiculeImportService {
         } else if (dot >= 0) {
             value = normalizeSingleSeparator(value, '.');
         }
-        return new BigDecimal(value);
+        return SpreadsheetUploadReader.boundedDecimal(value);
     }
 
     private static String normalizeSingleSeparator(String value, char separator) {

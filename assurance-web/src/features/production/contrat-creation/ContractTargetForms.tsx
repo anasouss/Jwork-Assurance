@@ -358,7 +358,6 @@ type RemorqueFormProps = {
   marques: ReferenceOption[];
   prospectionMode: boolean;
   controleStockAttestation: boolean;
-  lockContractDates: boolean;
 };
 
 export function RemorqueForm({
@@ -373,7 +372,6 @@ export function RemorqueForm({
   marques,
   prospectionMode,
   controleStockAttestation,
-  lockContractDates,
 }: RemorqueFormProps) {
   const update = (patch: Partial<RemorqueInput>) => {
     setRemorques((current) => current.map((item, idx) => (idx === index ? { ...item, ...patch } : item)));
@@ -416,15 +414,6 @@ export function RemorqueForm({
         </Field>
         <Field label="Date mise en circulation">
           <DatePicker date={remorque.dateMiseEnCirculation} onSelect={(date) => update({ dateMiseEnCirculation: toDateOnly(date) })} />
-        </Field>
-        <Field label="Date d'effet">
-          <DatePicker disabled={lockContractDates} date={remorque.dateEffet} onSelect={(date) => update({ dateEffet: toDateOnly(date) })} />
-        </Field>
-        <Field label="Date d'échéance">
-          <DatePicker disabled={lockContractDates} date={remorque.dateEcheance} onSelect={(date) => update({ dateEcheance: toDateOnly(date) })} />
-        </Field>
-        <Field label="CRM">
-          <Input className="text-right" value={remorque.crm ?? ""} onChange={(event) => update({ crm: event.target.value })} />
         </Field>
         {!prospectionMode ? (
           <Field label="N° attestation">

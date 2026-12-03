@@ -22,7 +22,6 @@ export function RemorqueSection({
   marques,
   maxRemorques,
   controleStockAttestation = true,
-  lockContractDates = false,
   openSection,
   onSectionOpenChange,
 }: {
@@ -116,15 +115,6 @@ export function RemorqueSection({
               </Field>
               <Field label="Date mise en circulation">
                 <DatePicker date={remorque.dateMiseEnCirculation} onSelect={(date) => update(index, { dateMiseEnCirculation: toDateOnly(date) })} />
-              </Field>
-              <Field label="Date d'effet">
-                <DatePicker disabled={lockContractDates} date={remorque.dateEffet} onSelect={(date) => update(index, { dateEffet: toDateOnly(date) })} />
-              </Field>
-              <Field label="Date d'échéance">
-                <DatePicker disabled={lockContractDates} date={remorque.dateEcheance} onSelect={(date) => update(index, { dateEcheance: toDateOnly(date) })} />
-              </Field>
-              <Field label="CRM">
-                <Input value={remorque.crm ?? ""} onChange={(event) => update(index, { crm: event.target.value })} />
               </Field>
               <Field label="N° attestation">
                 <AttestationNumberInput

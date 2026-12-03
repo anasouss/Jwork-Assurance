@@ -3,6 +3,7 @@ package com.assurance.service;
 import com.assurance.activity.ActivityAction;
 import com.assurance.activity.BusinessActivityRecorder;
 import com.assurance.activity.CompanyAssignmentActivity;
+import com.assurance.service.upload.SpreadsheetUploadReader;
 import com.assurance.dto.request.EnregistrerAffectationQuittanceRequest;
 import com.assurance.dto.request.EnregistrerLotAffectationQuittanceRequest;
 import com.assurance.dto.request.UpsertRegleAffectationQuittanceRequest;
@@ -1382,7 +1383,8 @@ public class AffectationQuittanceService {
         List<AffectationQuittanceResponse.Ligne> lines = new ArrayList<>();
         List<String> errors = new ArrayList<>();
         Set<String> numbers = new HashSet<>();
-        try (Workbook workbook = new XSSFWorkbook(file.getInputStream())) {
+        try (var uploaded = SpreadsheetUploadReader.open(file)) {
+            Workbook workbook = uploaded.workbook();
             if (workbook.getNumberOfSheets() == 0) {
                 throw new BadRequestException("Le fichier Excel ne contient aucune feuille");
             }
@@ -1680,7 +1682,7 @@ public class AffectationQuittanceService {
 
     private BigDecimal decimal(Cell cell, String key) {
         if (cell.getCellType() == CellType.NUMERIC) {
-            return money(BigDecimal.valueOf(cell.getNumericCellValue()));
+            return money(SpreadsheetUploadReader.boundedDecimal(Double.toString(cell.getNumericCellValue())));
         }
         String raw = new DataFormatter(Locale.FRANCE).formatCellValue(cell);
         String normalized = raw.replace("\u00A0", "").replace(" ", "");
@@ -1688,7 +1690,7 @@ public class AffectationQuittanceService {
             normalized = normalized.replace(".", "").replace(",", ".");
         }
         try {
-            return money(new BigDecimal(normalized));
+            return money(SpreadsheetUploadReader.boundedDecimal(normalized));
         } catch (NumberFormatException exception) {
             throw new BadRequestException("montant invalide pour " + key);
         }

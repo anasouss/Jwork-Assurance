@@ -8,11 +8,13 @@ import org.apache.poi.ss.usermodel.DataFormatter;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
-import org.apache.poi.ss.usermodel.WorkbookFactory;
+import com.assurance.service.upload.SpreadsheetUploadReader;
 import org.springframework.stereotype.Service;
 
 import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.PushbackReader;
+import java.io.Reader;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.charset.Charset;
@@ -50,6 +52,9 @@ public class ReleveBancaireParserService {
             ConfigurationImportReleveBancaireRequest configuration
     ) {
         try {
+            if (Files.size(file) > 30L * 1024 * 1024) {
+                throw new BadRequestException("Le releve bancaire est limite a 30 Mo");
+            }
             return switch (format) {
                 case CSV -> parseTabular(readCsv(file, configuration), configuration);
                 case XLSX -> parseTabular(readWorkbook(file, configuration), configuration);
@@ -91,34 +96,46 @@ public class ReleveBancaireParserService {
             ConfigurationImportReleveBancaireRequest configuration
     ) throws IOException {
         Charset charset = charset(configuration.getEncodage());
-        String content = Files.readString(file, charset);
-        if (content.startsWith("\uFEFF")) {
-            content = content.substring(1);
+        char delimiter;
+        try (BufferedReader probe = Files.newBufferedReader(file, charset)) {
+            String firstLine = readBoundedLine(probe);
+            delimiter = delimiter(configuration.getSeparateur(), firstLine == null ? "" : firstLine);
         }
-        char delimiter = delimiter(configuration.getSeparateur(), content);
         configuration.setSeparateur(String.valueOf(delimiter));
-        List<List<String>> records = parseCsvRecords(content, delimiter);
-        return toTabular(records, configuration.getLigneEntete());
+        try (BufferedReader reader = Files.newBufferedReader(file, charset)) {
+            reader.mark(1);
+            if (reader.read() != '\uFEFF') reader.reset();
+            return toTabular(parseCsvRecords(reader, delimiter), configuration.getLigneEntete());
+        }
     }
 
     private TabularData readWorkbook(
             Path file,
             ConfigurationImportReleveBancaireRequest configuration
     ) throws IOException {
-        try (Workbook workbook = WorkbookFactory.create(file.toFile())) {
+        try (var uploaded = SpreadsheetUploadReader.open(file)) {
+            Workbook workbook = uploaded.workbook();
             Sheet sheet = selectSheet(workbook, configuration.getFeuille());
             configuration.setFeuille(sheet.getSheetName());
             DataFormatter formatter = new DataFormatter(Locale.FRANCE);
             List<List<String>> records = new ArrayList<>();
             int lastCell = 0;
             for (Row row : sheet) {
+                if (row.getRowNum() >= SpreadsheetUploadReader.MAX_ROWS) throw tableLimit();
                 lastCell = Math.max(lastCell, Math.max(row.getLastCellNum(), 0));
             }
+            if (lastCell > SpreadsheetUploadReader.MAX_COLUMNS
+                    || (long) sheet.getPhysicalNumberOfRows() * lastCell > SpreadsheetUploadReader.MAX_CELLS) throw tableLimit();
+            long textChars = 0;
             for (Row row : sheet) {
                 List<String> values = new ArrayList<>();
                 for (int index = 0; index < lastCell; index++) {
                     Cell cell = row.getCell(index, Row.MissingCellPolicy.RETURN_BLANK_AS_NULL);
-                    values.add(cell == null ? "" : formatter.formatCellValue(cell).trim());
+                    String value = cell == null ? "" : formatter.formatCellValue(cell).trim();
+                    textChars += value.length();
+                    if (value.length() > SpreadsheetUploadReader.MAX_CELL_CHARS
+                            || textChars > SpreadsheetUploadReader.MAX_TEXT_CHARS) throw textLimit();
+                    values.add(value);
                 }
                 records.add(values);
             }
@@ -137,9 +154,14 @@ public class ReleveBancaireParserService {
         BigDecimal closing = null;
         NormalizedLine pending = null;
         int number = 0;
+        long textChars = 0;
+        int sourceLines = 0;
         try (BufferedReader reader = Files.newBufferedReader(file, charset(effective.getEncodage()))) {
             String row;
-            while ((row = reader.readLine()) != null) {
+            while ((row = readBoundedLine(reader)) != null) {
+                if (++sourceLines > SpreadsheetUploadReader.MAX_ROWS * 5) throw tableLimit();
+                textChars += row.length();
+                if (textChars > SpreadsheetUploadReader.MAX_TEXT_CHARS) throw textLimit();
                 Matcher balance = MT940_BALANCE.matcher(row.trim());
                 if (balance.matches()) {
                     BigDecimal amount = parseAmount(balance.group(2), "AUTO");
@@ -156,6 +178,7 @@ public class ReleveBancaireParserService {
                         lines.add(pending);
                     }
                     number++;
+                    if (number > SpreadsheetUploadReader.MAX_ROWS) throw tableLimit();
                     BigDecimal amount = parseAmount(operation.group(3), "AUTO");
                     boolean debit = operation.group(2).endsWith("D");
                     String tail = operation.group(4).trim();
@@ -280,6 +303,9 @@ public class ReleveBancaireParserService {
             throw new BadRequestException("La ligne d’en-tête configurée n’existe pas dans le fichier");
         }
         List<String> headers = uniqueHeaders(records.get(headerIndex));
+        if (headers.size() > SpreadsheetUploadReader.MAX_COLUMNS
+                || records.size() > SpreadsheetUploadReader.MAX_ROWS
+                || (long) headers.size() * records.size() > SpreadsheetUploadReader.MAX_CELLS) throw tableLimit();
         if (headers.stream().allMatch(String::isBlank)) {
             throw new BadRequestException("Aucune colonne n’a été trouvée dans le relevé");
         }
@@ -308,27 +334,43 @@ public class ReleveBancaireParserService {
         return headers;
     }
 
-    private List<List<String>> parseCsvRecords(String content, char delimiter) {
+    private List<List<String>> parseCsvRecords(Reader reader, char delimiter) throws IOException {
+        PushbackReader input = new PushbackReader(reader, 1);
         List<List<String>> records = new ArrayList<>();
         List<String> row = new ArrayList<>();
         StringBuilder value = new StringBuilder();
         boolean quoted = false;
-        for (int index = 0; index < content.length(); index++) {
-            char current = content.charAt(index);
+        long characters = 0;
+        long cells = 0;
+        int next;
+        while ((next = input.read()) != -1) {
+            if (++characters > SpreadsheetUploadReader.MAX_TEXT_CHARS) throw textLimit();
+            char current = (char) next;
             if (current == '"') {
-                if (quoted && index + 1 < content.length() && content.charAt(index + 1) == '"') {
-                    value.append('"');
-                    index++;
+                if (quoted) {
+                    int following = input.read();
+                    if (following == '"') {
+                        value.append('"');
+                        if (++characters > SpreadsheetUploadReader.MAX_TEXT_CHARS) throw textLimit();
+                    } else {
+                        quoted = false;
+                        if (following != -1) input.unread(following);
+                    }
                 } else {
-                    quoted = !quoted;
+                    quoted = true;
                 }
             } else if (current == delimiter && !quoted) {
+                if (row.size() >= SpreadsheetUploadReader.MAX_COLUMNS - 1 || ++cells > SpreadsheetUploadReader.MAX_CELLS) throw tableLimit();
                 row.add(value.toString());
                 value.setLength(0);
             } else if ((current == '\n' || current == '\r') && !quoted) {
-                if (current == '\r' && index + 1 < content.length() && content.charAt(index + 1) == '\n') {
-                    index++;
+                if (current == '\r') {
+                    int following = input.read();
+                    if (following == '\n') {
+                        if (++characters > SpreadsheetUploadReader.MAX_TEXT_CHARS) throw textLimit();
+                    } else if (following != -1) input.unread(following);
                 }
+                if (++cells > SpreadsheetUploadReader.MAX_CELLS || records.size() >= SpreadsheetUploadReader.MAX_ROWS) throw tableLimit();
                 row.add(value.toString());
                 value.setLength(0);
                 records.add(row);
@@ -336,8 +378,10 @@ public class ReleveBancaireParserService {
             } else {
                 value.append(current);
             }
+            if (value.length() > SpreadsheetUploadReader.MAX_CELL_CHARS) throw textLimit();
         }
         if (!row.isEmpty() || value.length() > 0) {
+            if (++cells > SpreadsheetUploadReader.MAX_CELLS || records.size() >= SpreadsheetUploadReader.MAX_ROWS) throw tableLimit();
             row.add(value.toString());
             records.add(row);
         }
@@ -345,6 +389,30 @@ public class ReleveBancaireParserService {
             throw new BadRequestException("Le fichier CSV contient une valeur entre guillemets non terminée");
         }
         return records;
+    }
+
+    private String readBoundedLine(BufferedReader reader) throws IOException {
+        StringBuilder line = new StringBuilder();
+        int value;
+        while ((value = reader.read()) != -1) {
+            if (value == '\n') break;
+            if (value == '\r') {
+                reader.mark(1);
+                if (reader.read() != '\n') reader.reset();
+                break;
+            }
+            if (line.length() >= SpreadsheetUploadReader.MAX_CELL_CHARS) throw textLimit();
+            line.append((char) value);
+        }
+        return value == -1 && line.isEmpty() ? null : line.toString();
+    }
+
+    private BadRequestException tableLimit() {
+        return new BadRequestException("Import limite a 20 000 lignes, 256 colonnes et 250 000 cellules");
+    }
+
+    private BadRequestException textLimit() {
+        return new BadRequestException("Texte trop volumineux : 32 767 caracteres par cellule et 5 millions au total");
     }
 
     private void autoMap(
@@ -510,7 +578,8 @@ public class ReleveBancaireParserService {
         }
         value = normalizeAmountSeparators(value, decimalSeparator);
         try {
-            BigDecimal amount = new BigDecimal(value).setScale(2, RoundingMode.HALF_UP);
+            BigDecimal parsed = SpreadsheetUploadReader.boundedDecimal(value);
+            BigDecimal amount = parsed.setScale(2, RoundingMode.HALF_UP);
             return parentheses ? amount.negate() : amount;
         } catch (NumberFormatException error) {
             throw new BadRequestException("Montant bancaire invalide: " + raw);

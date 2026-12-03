@@ -1436,7 +1436,7 @@ public class ContratService {
             trailerIndex++;
             if (remorquesCreees.contains(remorque)) throw new BadRequestException("Remorque dupliquee dans le dossier");
             remorque.setContrat(contrat);
-            applyRemorqueInput(contrat, remorque, input, true);
+            applyRemorqueInput(contrat, remorque, input);
             remorqueRepository.save(remorque);
             remorquesCreees.add(remorque);
             if (!contrat.getRemorques().contains(remorque)) contrat.getRemorques().add(remorque);
@@ -1968,15 +1968,10 @@ public class ContratService {
     }
 
     private void applyRemorqueInput(Contrat contrat, Remorque remorque, CreateContratRequest.RemorqueInput input) {
-        applyRemorqueInput(contrat, remorque, input, false);
-    }
-
-    private void applyRemorqueInput(Contrat contrat, Remorque remorque, CreateContratRequest.RemorqueInput input,
-            boolean allowMarqueCreation) {
         Usage usage = input.getUsageId() == null ? contrat.getUsage() : usageRepository.findById(input.getUsageId())
                 .orElseThrow(() -> new ResourceNotFoundException("Usage", input.getUsageId()));
         validateUsageForClientCategory(contrat, usage);
-        Marque marque = resolveMarque(input.getMarqueId(), input.getMarqueLibelle(), allowMarqueCreation);
+        Marque marque = resolveMarque(input.getMarqueId(), input.getMarqueLibelle(), true);
         remorque.setUsage(usage);
         remorque.setMarque(marque);
         remorque.setImmatriculation(input.getImmatriculation());

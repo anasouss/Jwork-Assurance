@@ -32,11 +32,12 @@ export function ProspectionPdfDialog({
     enabled: open && Boolean(contratId),
   });
   const usageOptions = useMemo(() => uniqueUsages(detail.data), [detail.data]);
+  const hasRemorques = (detail.data?.remorques?.length ?? 0) > 0;
 
   const generatePdf = async () => {
     if (!contratId) return;
-    if (scope === "vehicles" && selectedVehicules.length === 0 && selectedRemorques.length === 0) {
-      toast.error("Sélectionnez au moins un véhicule ou une remorque");
+    if (scope === "vehicles" && selectedVehicules.length === 0 && (!hasRemorques || selectedRemorques.length === 0)) {
+      toast.error(hasRemorques ? "Sélectionnez au moins un véhicule ou une remorque" : "Sélectionnez au moins un véhicule");
       return;
     }
     if (scope === "usages" && selectedUsages.length === 0) {
@@ -52,7 +53,7 @@ export function ProspectionPdfDialog({
     try {
       const blob = await contractApi.downloadDevisPdf(contratId, {
         vehiculeIds: scope === "vehicles" ? selectedVehicules : undefined,
-        remorqueIds: scope === "vehicles" ? selectedRemorques : undefined,
+        remorqueIds: scope === "vehicles" && hasRemorques ? selectedRemorques : undefined,
         usageIds: scope === "usages" ? selectedUsages : undefined,
       });
       const url = URL.createObjectURL(blob);
@@ -79,11 +80,11 @@ export function ProspectionPdfDialog({
           </div>
         ) : (
           <RadioGroup value={scope} onValueChange={(value) => setScope(value as DevisScope)}>
-            <RadioOption value="all" label="Tous les véhicules et remorques" />
-            <RadioOption value="vehicles" label="Sélection spécifique" />
+            <RadioOption value="all" label={hasRemorques ? "Tous les véhicules et remorques" : "Tous les véhicules"} />
+            <RadioOption value="vehicles" label={hasRemorques ? "Sélection spécifique" : "Véhicules spécifiques"} />
             {scope === "vehicles" ? (
               <div className="grid max-h-[50vh] gap-3 overflow-y-auto">
-                <p className="ml-7 text-sm font-medium">Véhicules</p>
+                {hasRemorques ? <p className="ml-7 text-sm font-medium">Véhicules</p> : null}
                 <Checklist
                   emptyText="Aucun véhicule."
                   items={(detail.data?.vehicules ?? []).map((vehicule) => ({
@@ -93,9 +94,9 @@ export function ProspectionPdfDialog({
                   values={selectedVehicules}
                   onChange={setSelectedVehicules}
                 />
-                {(detail.data?.remorques?.length ?? 0) > 0 ? (
+                {hasRemorques ? (
                   <>
-                    <p className="ml-7 text-sm font-medium">Remorques</p>
+                    <p className="ml-7 border-t pt-3 text-sm font-medium">Remorques</p>
                     <Checklist
                       emptyText="Aucune remorque."
                       items={(detail.data?.remorques ?? []).map((remorque) => ({

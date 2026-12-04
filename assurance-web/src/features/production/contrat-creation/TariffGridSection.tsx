@@ -487,7 +487,9 @@ function TariffComparisonTable({ changes }: { changes: ReturnType<typeof tariffG
             <TableHead className="text-right">Écart</TableHead>
           </TableRow>
         </TableHeader>
-        {[...groups.entries()].map(([key, group]) => (
+        {[...groups.entries()]
+          .sort(([left], [right]) => Number(left.startsWith(":r")) - Number(right.startsWith(":r")))
+          .map(([key, group]) => (
           <TableBody key={key}>
             <TableRow className="bg-emerald-50 hover:bg-emerald-50 dark:bg-emerald-950/30 dark:hover:bg-emerald-950/30">
               <TableCell colSpan={4} className="whitespace-normal font-semibold">{group.target}</TableCell>

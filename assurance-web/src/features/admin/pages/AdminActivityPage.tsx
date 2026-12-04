@@ -12,11 +12,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { permissionRequirementForPath, satisfiesPermissionRequirement } from "@/lib/authorization";
 import { toDateOnly } from "@/features/production/date";
+import { moneyAmount } from "@/features/production/utils/format";
 import { adminApi } from "../api";
 import { activityActions, activityKeys, activityModules, getBusinessActivity, searchBusinessActivities,
   type ActivityFilters, type ActivityReference, type BusinessActivity } from "../business-activity";
 import { useAdminAccess } from "./admin-access";
-import { accountingSummaryFields, activityActionVariants, activityChangeSections, guaranteeSummaryFields, groupActivityReferences,
+import { accountingSummaryFields, activityActionVariants, activityChangeSections, guaranteeSummaryFields, groupActivityReferences, groupTariffChanges, recordedPremiumDifference,
   type ActivityChangeGroup } from "../business-activity-presentation";
 
 type Filters = { search: string; module: string; action: string; actor: string; from: string; to: string };
@@ -54,8 +55,8 @@ function ActionBadge({ action }: Pick<BusinessActivity, "action">) {
   </Badge>;
 }
 
-function ActivityChanges({ changes, module, subject }: Pick<BusinessActivity, "changes" | "module" | "subject">) {
-  const sections = activityChangeSections(changes, module, subject.type);
+function ActivityChanges({ changes, module, subject, origin, references }: BusinessActivity) {
+  const sections = activityChangeSections(changes, module, subject.type, origin);
   return <section aria-label="Informations de l’opération" className="space-y-1">
     <h3 className="mb-3 text-sm font-semibold">Informations de l’opération</h3>
     {sections.length === 0 && <p className="text-sm text-muted-foreground">Aucune information complémentaire enregistrée.</p>}
@@ -67,12 +68,15 @@ function ActivityChanges({ changes, module, subject }: Pick<BusinessActivity, "c
         <span className="min-w-0 flex-1 break-words font-semibold">{section.title}</span>
         <span className="shrink-0 text-xs text-muted-foreground">{section.kind === "documentLines" || section.kind === "allocations" || section.kind === "receiptLines"
           ? `${section.groups.length} ${section.kind === "allocations" ? (section.groups.length === 1 ? "affectation" : "affectations") : (section.groups.length === 1 ? "ligne" : "lignes")}`
+          : section.kind === "tariff" ? `${section.groups.length} garantie(s)`
           : `${count} ${count === 1 ? "information" : "informations"}`}</span>
       </summary>
       {section.kind === "receiptLines"
         ? <ReceiptChangesTable groups={section.groups} />
         : section.kind === "documentLines" || section.kind === "allocations"
         ? <AccountingChangesTable groups={section.groups} allocations={section.kind === "allocations"} />
+        : section.kind === "tariff"
+        ? <TariffHistoryTable groups={section.groups} references={references} />
         : section.kind === "vehicle" || section.kind === "person" || section.kind === "guarantees"
         ? <GuaranteeChangesTable groups={section.groups} person={section.kind === "person"} />
         : section.kind === "quittance"
@@ -216,6 +220,46 @@ function GuaranteeChangeValue({ change }: { change?: BusinessActivity["changes"]
   </div>;
 }
 
+function TariffHistoryTable({ groups, references }: { groups: ActivityChangeGroup[]; references: ActivityReference[] }) {
+  return <div className="mb-4 overflow-x-auto rounded-md border">
+    <table className="w-full min-w-[560px] text-sm">
+      <caption className="px-3 py-2 text-left text-xs text-muted-foreground">Primes nettes en MAD · Seules les variations enregistrées sont affichées.</caption>
+      <thead className="bg-fuchsia-50 text-fuchsia-950 dark:bg-fuchsia-950/40 dark:text-fuchsia-100"><tr>
+        <th scope="col" className="w-1/2 px-3 py-2 text-left font-medium">Garantie</th>
+        {["Prime avant", "Prime après", "Écart"].map(label =>
+          <th key={label} scope="col" className="whitespace-nowrap px-3 py-2 text-right font-medium">{label}</th>)}
+      </tr></thead>
+      {groupTariffChanges(groups, references).map(({ target, trailer, rows }) => <tbody key={target}>
+        <tr className="border-t bg-muted/50"><th scope="rowgroup" colSpan={4} className="px-3 py-2 text-left font-semibold">
+          {trailer && !target.startsWith("Remorque") ? `Remorque · ${target}` : target}
+        </th></tr>
+        {rows.map(group => {
+          const premium = group.changes.find(change => change.label === "Prime");
+          const difference = recordedPremiumDifference(premium);
+          const conditions = group.changes.filter(change => change !== premium && !(change.label === "Couverture" && change.beforeValue == null));
+          const code = group.changes.find(change => change.label === "Couverture")?.afterValue;
+          const name = group.title.slice(0, group.title.lastIndexOf(" ("));
+          return <tr key={group.title} className="border-t align-top">
+            <th scope="row" className="px-3 py-2 text-left font-medium">
+              {code && code !== name ? `${code} · ${name}` : name}
+              {conditions.length > 0 && <div className="mt-1 grid gap-1 text-xs font-normal text-muted-foreground">
+                {conditions.map(change => <div key={change.label}>
+                  {change.label} : {change.beforeValue ?? "-"} → {change.afterValue ?? "-"}
+                </div>)}
+              </div>}
+            </th>
+            {premium ? <>
+              <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{premium.beforeValue ?? "-"}</td>
+              <td className="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums">{premium.afterValue ?? "-"}</td>
+              <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{difference == null ? "-" : `${difference > 0 ? "+" : ""}${moneyAmount(difference)}`}</td>
+            </> : <td colSpan={3} className="px-3 py-2 text-right text-xs text-muted-foreground">Aucun écart de prime enregistré</td>}
+          </tr>;
+        })}
+      </tbody>)}
+    </table>
+  </div>;
+}
+
 function GuaranteeChangesTable({ groups, person }: { groups: ActivityChangeGroup[]; person: boolean }) {
   const headings = person ? ["Décès", "Invalidité", "Frais médicaux", "Prime"] : ["Valeur assurée / Capital", "Franchise (%)", "Minimum franchise", "Prime"];
   return <div className="mb-4 overflow-x-auto rounded-md border">
@@ -300,8 +344,8 @@ export default function AdminActivityPage() {
   const detail = activityDetail.data;
   const displayedActivity = detail ?? selected;
   const hasSummaryTable = displayedActivity && activityChangeSections(
-    displayedActivity.changes, displayedActivity.module, displayedActivity.subject.type,
-  ).some(section => ["vehicle", "person", "guarantees", "quittance", "documentLines", "allocations", "receiptLines"].includes(section.kind));
+    displayedActivity.changes, displayedActivity.module, displayedActivity.subject.type, displayedActivity.origin,
+  ).some(section => ["vehicle", "person", "guarantees", "tariff", "quittance", "documentLines", "allocations", "receiptLines"].includes(section.kind));
   const referenceGroups = detail ? groupActivityReferences(detail) : [];
   const primaryReferences = referenceGroups.filter(group => primaryReferenceTypes.has(group.type));
   const supportingReferences = referenceGroups.filter(group => !primaryReferenceTypes.has(group.type));
@@ -418,7 +462,7 @@ export default function AdminActivityPage() {
                 <dd className="space-y-1">{group.references.map(reference => <p key={reference.id}>{referenceLabel(reference, detail)}</p>)}</dd>
               </div>)}
           </dl>
-          <ActivityChanges changes={detail.changes} module={detail.module} subject={detail.subject} />
+          <ActivityChanges {...detail} />
           {supportingReferences.length > 0 &&
             <details className="group border-t pt-4">
               <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">

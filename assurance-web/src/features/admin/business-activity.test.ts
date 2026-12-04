@@ -4,7 +4,23 @@ vi.mock("@/lib/api/base", () => ({ apiFetch: vi.fn(), buildQueryString: vi.fn() 
 
 import { apiFetch } from "@/lib/api/base";
 import { activityKeys, getBusinessActivity } from "./business-activity";
-import { accountingSummaryFields, activityChangeSections, guaranteeSummaryFields, groupActivityChanges, groupActivityReferences } from "./business-activity-presentation";
+import { accountingSummaryFields, activityChangeSections, guaranteeSummaryFields, groupActivityChanges, groupActivityReferences, groupTariffChanges, recordedPremiumDifference } from "./business-activity-presentation";
+
+describe("tariff recalculation history", () => {
+  it("groups changes by target and puts identified trailers last", () => {
+    const changes = [
+      { label: "Vol (8851-07) - Prime", beforeValue: "90,00", afterValue: "150,00" },
+      { label: "Vol (11925-B-33) - Taux", beforeValue: "0,05", afterValue: "0,03" },
+      { label: "Incendie (11925-B-33) - Prime", beforeValue: "1 000,10", afterValue: "950,01" },
+    ];
+    const [section] = activityChangeSections(changes, "PRODUCTION", "CONTRAT", "CONTRACT_TARIFF_RECALCULATION");
+    expect(section.kind).toBe("tariff");
+    const targets = groupTariffChanges(section.groups, [{ id: "1", type: "REMORQUE", label: "8851-07" }]);
+    expect(targets.map(group => [group.target, group.rows.length])).toEqual([["11925-B-33", 2], ["8851-07", 1]]);
+    expect(recordedPremiumDifference(changes[2])).toBe(-50.09);
+    expect(recordedPremiumDifference()).toBeUndefined();
+  });
+});
 
 describe("business activity queries", () => {
   it("separates agency and platform list/detail caches", () => {

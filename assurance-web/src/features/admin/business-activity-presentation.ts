@@ -83,12 +83,12 @@ export function groupActivityChanges(changes: Change[]) {
 }
 
 export type ActivityChangeGroup = ReturnType<typeof groupActivityChanges>[number];
-type ChangeSection = { title: string; kind: "fields" | "vehicle" | "person" | "guarantees" | "quittance" | "documentLines" | "allocations" | "receiptLines"; groups: ActivityChangeGroup[] };
+type ChangeSection = { title: string; kind: "fields" | "vehicle" | "person" | "guarantees" | "tariff" | "quittance" | "documentLines" | "allocations" | "receiptLines"; groups: ActivityChangeGroup[] };
 
 const personFields = new Set(["Deces", "Décès", "Invalidite", "Invalidité", "Frais medicaux", "Frais médicaux", "Hospitalisation", "Frais funeraires", "Frais funéraires", "Chirurgie", "Personne assuree"]);
 const guaranteeFields = new Set(["Couverture", "Selection", "Mode de tarification", "Base assuree", "Capital", "Valeur assuree", "Valeur venale", "Valeur a neuf", "Valeur glace", "Prime", "Taux", "Franchise", "Franchise minimale", "Formule", "Accessoire", "Accessoires", ...personFields]);
 
-export function activityChangeSections(changes: Change[], module: BusinessActivity["module"], subjectType?: string) {
+export function activityChangeSections(changes: Change[], module: BusinessActivity["module"], subjectType?: string, origin?: string) {
   const sections: ChangeSection[] = [];
   const groups = groupActivityChanges(changes);
   const target = (title: string) => title.slice(title.lastIndexOf(" (") + 2, -1);
@@ -119,8 +119,9 @@ export function activityChangeSections(changes: Change[], module: BusinessActivi
         const protection = group.changes.some(change => personFields.has(change.label)
           || (change.label === "Mode de tarification" && [change.beforeValue, change.afterValue].includes("Protection")));
         const vehicle = vehicleTargets.has(target(group.title));
-        kind = protection ? "person" : vehicle ? "vehicle" : "guarantees";
-        title = protection ? "Garanties des personnes" : vehicle ? "Garanties véhicule" : "Garanties";
+        const recalculation = origin === "CONTRACT_TARIFF_RECALCULATION";
+        kind = recalculation ? "tariff" : protection ? "person" : vehicle ? "vehicle" : "guarantees";
+        title = recalculation ? "Tarifs et garanties" : protection ? "Garanties des personnes" : vehicle ? "Garanties véhicule" : "Garanties";
       }
     }
     const section = kind === "fields" ? undefined : sections.find(item => item.kind === kind);
@@ -134,7 +135,7 @@ export function activityChangeSections(changes: Change[], module: BusinessActivi
   }
   if (module === "PRODUCTION") {
     const rank = (section: ChangeSection) => section.kind === "quittance" ? 6
-      : section.kind === "vehicle" ? 2 : section.kind === "person" ? 3 : section.kind === "guarantees" ? 4
+      : section.kind === "vehicle" ? 2 : section.kind === "person" ? 3 : section.kind === "guarantees" || section.kind === "tariff" ? 4
         : section.title === "Informations générales" ? 0 : /^(V[eé]hicule|Remorque) \d+$/.test(section.title) ? 1 : 5;
     sections.sort((first, second) => rank(first) - rank(second));
     const quittance = sections.find(section => section.kind === "quittance");
@@ -146,6 +147,34 @@ export function activityChangeSections(changes: Change[], module: BusinessActivi
     });
   }
   return sections;
+}
+
+export function groupTariffChanges(groups: ActivityChangeGroup[], references: ActivityReference[]) {
+  const trailers = new Set(references.filter(ref => ref.type === "REMORQUE").map(ref => ref.label));
+  const vehicles = new Set(references.filter(ref => ref.type === "VEHICULE").map(ref => ref.label));
+  const targets = new Map<string, { target: string; trailer: boolean; rows: ActivityChangeGroup[] }>();
+  for (const group of groups) {
+    const target = group.title.slice(group.title.lastIndexOf(" (") + 2, -1);
+    const entry = targets.get(target) ?? {
+      target,
+      trailer: !vehicles.has(target) && (trailers.has(target) || /^Remorque(?: \d+)?$/.test(target)),
+      rows: [],
+    };
+    entry.rows.push(group);
+    targets.set(target, entry);
+  }
+  return [...targets.values()].sort((a, b) => Number(a.trailer) - Number(b.trailer));
+}
+
+export function recordedPremiumDifference(change?: Change) {
+  const cents = (value?: string | null) => {
+    const normalized = value?.replace(/\s/g, "");
+    if (!normalized || !/^-?\d+(,\d{1,2})?$/.test(normalized)) return undefined;
+    return Math.round(Number(normalized.replace(",", ".")) * 100);
+  };
+  const before = cents(change?.beforeValue);
+  const after = cents(change?.afterValue);
+  return before == null || after == null ? undefined : (after - before) / 100;
 }
 
 export function accountingSummaryFields(group: ActivityChangeGroup, allocations: boolean) {

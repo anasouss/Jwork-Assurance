@@ -436,14 +436,34 @@ class ContratDraftCleanupTest {
 
         var order = inOrder(quittanceRepository, assistanceContratRepository,
                 elementFacturableCibleRepository, elementFacturableRepository);
-        order.verify(quittanceRepository).deleteAll(List.of(quittance));
         order.verify(quittanceRepository).flush();
-        order.verify(assistanceContratRepository).deleteAll(List.of(assistance));
         order.verify(assistanceContratRepository).flush();
         order.verify(elementFacturableCibleRepository).deleteByElementFacturableId(20L);
         order.verify(elementFacturableCibleRepository).flush();
-        order.verify(elementFacturableRepository).deleteAll(List.of(element));
+        order.verify(elementFacturableRepository).flush();
+        verify(quittanceRepository, never()).deleteAll(anyIterable());
+        verify(assistanceContratRepository, never()).deleteAll(anyIterable());
+        verify(elementFacturableRepository, never()).deleteAll(anyIterable());
         assertThat(contrat.getQuittances()).isEmpty();
+        assertThat(contrat.getAssistances()).isEmpty();
+        assertThat(contrat.getElementsFacturables()).isEmpty();
+    }
+
+    @Test
+    void draftRebuildRemovesGuaranteesAndClientLinksThroughOrphanRemovalOnly() {
+        contrat.getGaranties().add(new com.assurance.entity.ContratGarantie());
+        contrat.getClients().add(new com.assurance.entity.ContratClient());
+        doAnswer(invocation -> {
+            assertThat(contrat.getGaranties()).isEmpty();
+            assertThat(contrat.getClients()).isEmpty();
+            return null;
+        }).when(contratGarantieRepository).flush();
+
+        ReflectionTestUtils.invokeMethod(service, "clearDraftChildren", contrat);
+
+        verify(contratGarantieRepository, never()).deleteByContratId(any());
+        verify(contratClientRepository, never()).deleteByContratId(any());
+        verify(contratGarantieRepository).flush();
     }
 
     @Test

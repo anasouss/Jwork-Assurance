@@ -379,19 +379,21 @@ public class ContratController {
     @GetMapping("/drafts/{id}/recalcul-tarifs/preview")
     @PreAuthorize("hasAnyAuthority('PERM_contrat:create', 'PERM_contrat:update', 'PERM_contrat:renew')")
     public ResponseEntity<ApiResponse<RecalculTarifsBrouillonResponse>> previewDraftTariffRecalculation(
-            @PathVariable Long id
+            @PathVariable Long id,
+            @RequestParam(required = false) Long grilleTarifaireId
     ) {
         return ResponseEntity.ok(ApiResponse.success(
-                contratService.previewDraftTariffRecalculation(TenantContext.getCurrentAgence(), id)
+                contratService.previewDraftTariffRecalculation(TenantContext.getCurrentAgence(), id, grilleTarifaireId)
         ));
     }
 
     @PostMapping("/drafts/{id}/recalcul-tarifs")
     @PreAuthorize("hasAnyAuthority('PERM_contrat:create', 'PERM_contrat:update', 'PERM_contrat:renew')")
-    public ResponseEntity<ApiResponse<ContratResponse>> applyDraftTariffRecalculation(@PathVariable Long id) {
+    public ResponseEntity<ApiResponse<ContratResponse>> applyDraftTariffRecalculation(@PathVariable Long id,
+            @Valid @RequestBody(required = false) com.assurance.dto.request.RecalculTarifsBrouillonRequest request) {
         AuditRequestContext.setOperation(AuditOperationCode.CONTRACT_TARIFFS_RECALCULATED);
         return ResponseEntity.ok(ApiResponse.success(
-                contratService.applyDraftTariffRecalculation(TenantContext.getCurrentAgence(), id),
+                contratService.applyDraftTariffRecalculation(TenantContext.getCurrentAgence(), id, request),
                 "Tarifs du brouillon recalcules"
         ));
     }

@@ -135,6 +135,7 @@ export function TariffGridSection({
           <Field label="Grille tarifaire" required>
             <AutocompleteSelect
               value={form.grilleTarifaireId}
+              disabled={form.saveDraftMutation.isPending || form.saveTargetDraftMutation.isPending || form.tariffRecalculationMutation.isPending}
               onValueChange={form.setGrilleTarifaireId}
               options={filteredGrilles.map((grille) => ({
                 value: grille.id,
@@ -164,11 +165,11 @@ export function TariffGridSection({
               type="button"
               size="sm"
               variant="outline"
-              disabled={!selectedGrille}
+              disabled={!selectedGrille || form.saveDraftMutation.isPending || form.tariffRecalculationPreviewQuery.isFetching}
               onClick={() => setRecalculationDialogOpen(true)}
             >
               {recalculationPreview?.blocages.length ? <TriangleAlert className="size-4" /> : <RefreshCw className="size-4" />}
-              {recalculationPreview?.blocages.length ? "Vérifier les tarifs" : "Recalculer tous les véhicules"}
+              {recalculationPreview?.blocages.length ? "Vérifier les tarifs" : "Recalculer les tarifs"}
             </Button>
           ) : null}
           <Button
@@ -256,15 +257,23 @@ export function TariffGridSection({
       />
 
       <TariffRecalculationDialog
-        open={recalculationDialogOpen}
-        onOpenChange={setRecalculationDialogOpen}
+        open={recalculationDialogOpen || Boolean(form.pendingGrilleTarifaireId)}
+        onOpenChange={(open) => {
+          if (form.tariffRecalculationMutation.isPending) return;
+          setRecalculationDialogOpen(open);
+          if (!open) form.cancelTariffGridChange();
+        }}
+        switching={Boolean(form.pendingGrilleTarifaireId)}
+        loading={form.tariffRecalculationPreviewQuery.isFetching}
+        error={form.tariffRecalculationPreviewQuery.error}
+        onRetry={() => void form.tariffRecalculationPreviewQuery.refetch()}
         preview={recalculationPreview}
         draft={form.draftQuery.data}
         applying={form.tariffRecalculationMutation.isPending}
         onApply={() => form.tariffRecalculationMutation.mutate(undefined, {
           onSuccess: () => {
             setRecalculationDialogOpen(false);
-            toast.success("Tarifs recalculés pour tous les véhicules");
+            toast.success("Grille et tarifs actualisés");
           },
         })}
       />
@@ -304,6 +313,10 @@ function TariffRecalculationDialog({
   draft,
   applying,
   onApply,
+  switching,
+  loading,
+  error,
+  onRetry,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -311,6 +324,10 @@ function TariffRecalculationDialog({
   draft?: ContratSummary;
   applying: boolean;
   onApply: () => void;
+  switching: boolean;
+  loading: boolean;
+  error: Error | null;
+  onRetry: () => void;
 }) {
   const difference = (preview?.apres?.primeTotale ?? 0) - (preview?.avant?.primeTotale ?? 0);
   const guaranteeChanges = tariffGuaranteeChanges(preview, draft);
@@ -318,41 +335,66 @@ function TariffRecalculationDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
-          <DialogTitle>Recalculer tous les véhicules</DialogTitle>
+          <DialogTitle>{switching ? "Changer de grille tarifaire" : "Recalculer les tarifs"}</DialogTitle>
           <DialogDescription>
-            Les garanties enregistrées seront recalculées depuis la grille actuelle. Les véhicules, les choix de garanties et les assistances seront conservés.
+            Les véhicules, remorques, usages, garanties sélectionnées et assistances seront conservés. Les tarifs seront actualisés après confirmation.
           </DialogDescription>
         </DialogHeader>
 
-        {preview?.blocages.length ? (
+        {loading ? <p role="status" className="text-sm text-muted-foreground">Vérification des usages et calcul des tarifs...</p> : error ? (
+          <Alert variant="destructive">
+            <AlertTitle>Prévisualisation indisponible</AlertTitle>
+            <AlertDescription>{error.message}</AlertDescription>
+            <Button type="button" variant="outline" size="sm" className="mt-3" onClick={onRetry}><RefreshCw className="size-4" />Réessayer</Button>
+          </Alert>
+        ) : null}
+        {!loading && !error && switching && preview ? (
+          <p className="text-sm font-medium">{preview.grilleActuelle || "Sans grille"} → {preview.grilleCible}</p>
+        ) : null}
+        {!loading && !error && preview?.blocages.length ? (
           <Alert variant="destructive">
             <TriangleAlert />
-            <AlertTitle>Recalcul impossible</AlertTitle>
+            <AlertTitle>Changement impossible · {preview.blocagesGroupes?.length || preview.blocages.length} problème(s)</AlertTitle>
             <AlertDescription>
-              {preview.blocages.map((blocker) => <p key={blocker}>{blocker}</p>)}
+              {preview.blocagesGroupes?.length ? (
+                <div className="grid w-full gap-3">
+                  {preview.blocagesGroupes.map((blocker) => (
+                    <div key={`${blocker.garantieId}:${blocker.usageId}:${blocker.message}`} className="border-t pt-3 first:border-t-0 first:pt-0">
+                      <p className="font-medium">{blocker.garantie}{blocker.usage ? ` · Usage ${blocker.usage}` : ""}</p>
+                      <p>{blocker.message}</p>
+                      <details className="mt-1 text-foreground">
+                        <summary className="cursor-pointer text-sm">{blocker.cibles.length} cible(s) concernée(s)</summary>
+                        <ul className="mt-2 grid gap-1 pl-4 text-xs text-muted-foreground">
+                          {blocker.cibles.map((target, index) => <li key={`${target}:${index}`}>{target}</li>)}
+                        </ul>
+                      </details>
+                    </div>
+                  ))}
+                </div>
+              ) : preview.blocages.map((blocker) => <p key={blocker}>{blocker}</p>)}
             </AlertDescription>
           </Alert>
-        ) : (
+        ) : !loading && !error && preview ? (
           <div className="grid grid-cols-1 gap-3 rounded-md border p-3 text-sm sm:grid-cols-3">
             <TariffAmount label="Total actuel" value={preview?.avant?.primeTotale} />
             <TariffAmount label="Nouveau total" value={preview?.apres?.primeTotale} emphasized />
             <TariffAmount label="Écart" value={difference} emphasized={difference !== 0} />
           </div>
-        )}
+        ) : null}
 
-        {preview?.applicable && !preview.recalculNecessaire ? (
+        {!loading && !error && preview?.applicable && !preview.recalculNecessaire ? (
           <p className="text-sm text-muted-foreground">Les tarifs enregistrés sont déjà à jour.</p>
         ) : null}
-        {preview?.recalculNecessaire ? (
+        {!loading && !error && preview?.recalculNecessaire ? (
           <div className="grid gap-2">
             <p className="text-sm text-muted-foreground">
               {preview.nombreGarantiesModifiees} garantie(s) seront actualisées. Cette opération ne modifie pas les assistances.
             </p>
-            <div className="max-h-72 overflow-auto rounded-md border">
+            {guaranteeChanges.length > 0 ? <div className="max-h-72 overflow-auto rounded-md border">
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Véhicule</TableHead>
+                    <TableHead>Véhicule / remorque</TableHead>
                     <TableHead>Garantie</TableHead>
                     <TableHead>Modifications</TableHead>
                   </TableRow>
@@ -369,7 +411,7 @@ function TariffRecalculationDialog({
                   ))}
                 </TableBody>
               </Table>
-            </div>
+            </div> : null}
           </div>
         ) : null}
 
@@ -380,10 +422,10 @@ function TariffRecalculationDialog({
           <Button
             type="button"
             onClick={onApply}
-            disabled={!preview?.applicable || !preview.recalculNecessaire || applying}
+            disabled={!preview?.applicable || !preview.recalculNecessaire || applying || loading || Boolean(error)}
           >
             <RefreshCw className={applying ? "size-4 animate-spin" : "size-4"} />
-            Appliquer le recalcul
+            {switching ? "Appliquer et recalculer" : "Appliquer le recalcul"}
           </Button>
         </DialogFooter>
       </DialogContent>

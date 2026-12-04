@@ -1184,10 +1184,24 @@ export type QuittancePreview = {
 
 export type DraftTariffRecalculation = {
   contratId: string;
+  grilleActuelleId?: string | null;
+  grilleActuelle?: string | null;
+  grilleCibleId?: string;
+  grilleCible?: string;
+  changementGrille?: boolean;
+  empreinte?: string;
   applicable: boolean;
   recalculNecessaire: boolean;
   nombreGarantiesModifiees: number;
   blocages: string[];
+  blocagesGroupes?: {
+    garantieId: string | null;
+    garantie: string;
+    usageId?: string | null;
+    usage?: string | null;
+    message: string;
+    cibles: string[];
+  }[];
   avant?: QuittancePreview | null;
   apres?: QuittancePreview | null;
 };

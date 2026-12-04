@@ -120,6 +120,7 @@ public class ContratService {
     private final AuditEventService auditEventService;
     private final BusinessActivityRecorder businessActivityRecorder;
     private final AmendmentActivity amendmentActivity;
+    private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
 
     private void bindAgence(CreateContratRequest request, Long agenceId) {
         if (agenceId == null) {
@@ -319,7 +320,7 @@ public class ContratService {
 
     @Transactional
     public ContratResponse updateDraft(Long agenceId, Long contratId, CreateContratRequest request) {
-        Contrat contrat = resolveEditableContrat(agenceId, contratId);
+        Contrat contrat = resolveEditableContrat(agenceId, contratId, true);
         requireContractEditingPermission(contrat);
         ContratResponse before = toResponse(contrat);
         String operation = com.assurance.security.AuditRequestContext.getOperationCode();
@@ -339,6 +340,11 @@ public class ContratService {
     private ContratResponse updateDraftRecord(Long agenceId, Contrat contrat, CreateContratRequest request) {
         bindAgence(request, agenceId);
         enforceRenewalPeriod(contrat, request);
+        if (contrat.getTypeContrat() == TypeContrat.FLOTTE
+                && !Objects.equals(contrat.getGrilleTarifaire() == null ? null : contrat.getGrilleTarifaire().getId(), request.getGrilleTarifaireId())
+                && (!contrat.getVehicules().isEmpty() || !contrat.getRemorques().isEmpty() || !contrat.getGaranties().isEmpty())) {
+            throw new BadRequestException("Previsualisez et confirmez le changement de grille dans la section Grille tarifaire.");
+        }
         if (isCorrectionAffaireNouvelle(contrat)) {
             return appliquerCorrectionAffaireNouvelle(contrat, request);
         }
@@ -348,7 +354,7 @@ public class ContratService {
 
     @Transactional
     public ContratResponse saveDraftVehicule(Long agenceId, Long contratId, int index, CreateContratRequest.VehiculeInput input) {
-        Contrat contrat = resolveEditableContrat(agenceId, contratId);
+        Contrat contrat = resolveEditableContrat(agenceId, contratId, true);
         requireContractEditingPermission(contrat);
         ContratResponse before = toResponse(contrat);
         return businessActivityRecorder.perform(() -> {
@@ -420,7 +426,7 @@ public class ContratService {
 
     @Transactional
     public ContratResponse saveDraftVehiculeGaranties(Long agenceId, Long contratId, int index, List<CreateContratRequest.GarantieInput> inputs) {
-        Contrat contrat = resolveEditableContrat(agenceId, contratId);
+        Contrat contrat = resolveEditableContrat(agenceId, contratId, true);
         requireContractEditingPermission(contrat);
         ContratResponse before = toResponse(contrat);
         return businessActivityRecorder.perform(() -> {
@@ -435,9 +441,8 @@ public class ContratService {
     private ContratResponse saveVehiculeGarantiesTarget(Contrat contrat, int index, List<CreateContratRequest.GarantieInput> inputs) {
         List<Vehicule> existing = vehiculeRepository.findByContratIdOrderByCreatedAtAsc(contrat.getId());
         Vehicule vehicule = resolveVehicule(existing, index, "Vehicule");
-        contratGarantieRepository.deleteByContratIdAndVehiculeId(contrat.getId(), vehicule.getId());
-        contratGarantieRepository.flush();
         contrat.getGaranties().removeIf(garantie -> garantie.getVehicule() != null && vehicule.getId().equals(garantie.getVehicule().getId()));
+        contratGarantieRepository.flush();
         Map<String, Garantie> exclusions = new LinkedHashMap<>();
         for (CreateContratRequest.GarantieInput input : orderGarantieInputsByPrimeDependency(contrat, inputs)) {
             if (input.getGarantieId() == null) {
@@ -453,7 +458,7 @@ public class ContratService {
 
     @Transactional
     public ContratResponse saveDraftRemorque(Long agenceId, Long contratId, int index, CreateContratRequest.RemorqueInput input) {
-        Contrat contrat = resolveEditableContrat(agenceId, contratId);
+        Contrat contrat = resolveEditableContrat(agenceId, contratId, true);
         requireContractEditingPermission(contrat);
         ContratResponse before = toResponse(contrat);
         return businessActivityRecorder.perform(() -> {
@@ -493,7 +498,7 @@ public class ContratService {
 
     @Transactional
     public ContratResponse saveDraftRemorqueGaranties(Long agenceId, Long contratId, int index, List<CreateContratRequest.GarantieInput> inputs) {
-        Contrat contrat = resolveEditableContrat(agenceId, contratId);
+        Contrat contrat = resolveEditableContrat(agenceId, contratId, true);
         requireContractEditingPermission(contrat);
         ContratResponse before = toResponse(contrat);
         return businessActivityRecorder.perform(() -> {
@@ -507,29 +512,45 @@ public class ContratService {
 
     @Transactional(readOnly = true)
     public RecalculTarifsBrouillonResponse previewDraftTariffRecalculation(Long agenceId, Long contratId) {
+        return previewDraftTariffRecalculation(agenceId, contratId, null);
+    }
+
+    @Transactional(readOnly = true)
+    public RecalculTarifsBrouillonResponse previewDraftTariffRecalculation(Long agenceId, Long contratId, Long grilleId) {
         Contrat contrat = resolveDraft(agenceId, contratId);
         requireContractEditingPermission(contrat);
-        return buildDraftTariffRecalculation(contrat).response();
+        return buildDraftTariffRecalculation(contrat, tariffGridContext(contrat, grilleId)).response();
     }
 
     @Transactional
     public ContratResponse applyDraftTariffRecalculation(Long agenceId, Long contratId) {
+        return applyDraftTariffRecalculation(agenceId, contratId, null);
+    }
+
+    @Transactional
+    public ContratResponse applyDraftTariffRecalculation(Long agenceId, Long contratId,
+            com.assurance.dto.request.RecalculTarifsBrouillonRequest request) {
         Contrat contrat = contratRepository.findByAgenceIdAndIdForUpdate(agenceId, contratId)
                 .orElseThrow(() -> new ResourceNotFoundException("Contrat", contratId));
         requireContractEditingPermission(contrat);
         ContratResponse before = toResponse(contrat);
-        return businessActivityRecorder.perform(() -> applyDraftTariffRecalculationRecord(contrat), result ->
+        return businessActivityRecorder.perform(() -> applyDraftTariffRecalculationRecord(contrat, request), result ->
                 ContractActivity.command(before, result, ActivityAction.RECALCULATED,
                         Boolean.TRUE.equals(result.getProspection()) ? "Tarifs du devis recalculés"
                                 : Boolean.TRUE.equals(result.getBrouillon()) ? "Tarifs du brouillon de contrat recalculés"
                                 : "Tarifs du contrat recalculés", "CONTRACT_TARIFF_RECALCULATION"));
     }
 
-    private ContratResponse applyDraftTariffRecalculationRecord(Contrat contrat) {
-        validateDraftForTariffRecalculation(contrat);
-        DraftTariffRecalculation recalculation = buildDraftTariffRecalculation(contrat);
+    private ContratResponse applyDraftTariffRecalculationRecord(Contrat contrat,
+            com.assurance.dto.request.RecalculTarifsBrouillonRequest request) {
+        Contrat pricing = tariffGridContext(contrat, request == null ? null : request.getGrilleTarifaireId());
+        DraftTariffRecalculation recalculation = buildDraftTariffRecalculation(contrat, pricing);
         if (!recalculation.response().isApplicable()) {
             throw new BadRequestException(String.join(" ", recalculation.response().getBlocages()));
+        }
+        if ((recalculation.response().isChangementGrille() || (request != null && hasText(request.getEmpreinte())))
+                && (request == null || !Objects.equals(request.getEmpreinte(), recalculation.response().getEmpreinte()))) {
+            throw new BadRequestException("Le dossier ou les tarifs ont change. Relancez la previsualisation avant de confirmer.");
         }
         if (!recalculation.response().isRecalculNecessaire()) {
             return toResponse(contrat);
@@ -542,25 +563,72 @@ public class ContratService {
         for (int index = 0; index < current.size(); index++) {
             applyTariffSnapshot(current.get(index), recalculation.garanties().get(index));
         }
+        contrat.setGrilleTarifaire(pricing.getGrilleTarifaire());
         contratGarantieRepository.saveAll(current);
+        contratRepository.save(contrat);
         return toResponse(contrat);
     }
 
-    private DraftTariffRecalculation buildDraftTariffRecalculation(Contrat contrat) {
-        validateDraftForTariffRecalculation(contrat);
+    private Contrat tariffGridContext(Contrat contrat, Long grilleId) {
+        GrilleTarifaire grid = grilleId == null ? contrat.getGrilleTarifaire()
+                : requireAccessibleGrilleTarifaire(contrat.getAgence().getId(), grilleId);
+        if (grid == null || !Boolean.TRUE.equals(grid.getActif())) {
+            throw new BadRequestException("Selectionnez une grille tarifaire active.");
+        }
+        if (!sameEntity(grid.getCompagnieAssurance(), contrat.getCompagnieAssurance())) {
+            throw new BadRequestException("La grille tarifaire doit appartenir a la compagnie du contrat.");
+        }
+        Contrat pricing = new Contrat();
+        org.springframework.beans.BeanUtils.copyProperties(contrat, pricing);
+        pricing.setGrilleTarifaire(grid);
+        return pricing;
+    }
+
+    private DraftTariffRecalculation buildDraftTariffRecalculation(Contrat contrat, Contrat pricing) {
+        validateDraftForTariffRecalculation(pricing);
         List<Vehicule> vehicules = activeVehiculesForView(contrat);
         List<Remorque> remorques = activeRemorquesForView(contrat);
-        List<ContratGarantie> current = activeGarantiesForView(contrat);
+        List<ContratGarantie> current = activeGarantiesForView(contrat).stream()
+                .sorted(Comparator.comparing(ContratGarantie::getId, Comparator.nullsLast(Comparator.naturalOrder())))
+                .toList();
         List<ContratGarantie> recalculatedByDependency = new ArrayList<>();
         Map<Long, ContratGarantie> recalculatedById = new HashMap<>();
         List<String> blockers = new ArrayList<>();
+        Map<String, RecalculTarifsBrouillonResponse.BlocageTarif> groupedBlockers = new LinkedHashMap<>();
         int changed = 0;
+        boolean switching = !sameEntity(contrat.getGrilleTarifaire(), pricing.getGrilleTarifaire());
+
+        if (switching) {
+            Map<Long, List<String>> targetsByUsage = new LinkedHashMap<>();
+            for (Vehicule vehicle : vehicules) {
+                targetsByUsage.computeIfAbsent(vehicle.getUsage() == null ? null : vehicle.getUsage().getId(), ignored -> new ArrayList<>())
+                        .add("Vehicule " + vehicle.getImmatriculation());
+            }
+            for (Remorque trailer : remorques) {
+                targetsByUsage.computeIfAbsent(trailer.getUsage() == null ? null : trailer.getUsage().getId(), ignored -> new ArrayList<>())
+                        .add("Remorque " + trailer.getImmatriculation());
+            }
+            for (var entry : targetsByUsage.entrySet()) {
+                if (entry.getKey() == null
+                        || (ligneGrilleTarifaireRepository.findAccessibleOptions(contrat.getAgence().getId(), pricing.getGrilleTarifaire().getId(), entry.getKey(), null).isEmpty()
+                        && formuleGarantiePersonneRepository.findAccessibleOptions(contrat.getAgence().getId(), pricing.getGrilleTarifaire().getId(), entry.getKey(), null).isEmpty())) {
+                    String message = "Usage absent de la grille cible. Choisissez une grille compatible ou configurez cet usage; aucune modification automatique d'usage n'est effectuee.";
+                    blockers.addAll(entry.getValue().stream().map(target -> target + " : " + message).toList());
+                    Usage usage = vehicules.stream().map(Vehicule::getUsage).filter(Objects::nonNull)
+                            .filter(item -> Objects.equals(item.getId(), entry.getKey())).findFirst()
+                            .orElseGet(() -> remorques.stream().map(Remorque::getUsage).filter(Objects::nonNull)
+                                    .filter(item -> Objects.equals(item.getId(), entry.getKey())).findFirst().orElse(null));
+                    groupedBlockers.put("usage:" + entry.getKey(), new RecalculTarifsBrouillonResponse.BlocageTarif(null,
+                            "Usage incompatible", entry.getKey(), usage == null ? null : usage.getCode(), message, entry.getValue()));
+                }
+            }
+        }
 
         for (ContratGarantie existing : orderContratGarantiesByPrimeDependency(current)) {
             try {
-                CreateContratRequest.GarantieInput input = tariffRecalculationInput(contrat, existing);
+                CreateContratRequest.GarantieInput input = tariffRecalculationInput(pricing, existing);
                 ContratGarantie next = buildCalculatedDraftGarantieForTarget(
-                        contrat,
+                        pricing,
                         input,
                         existing.getVehicule(),
                         existing.getRemorque(),
@@ -573,6 +641,15 @@ public class ContratService {
                 }
             } catch (BadRequestException exception) {
                 blockers.add(tariffRecalculationTargetLabel(existing) + " : " + exception.getMessage());
+                Usage usage = resolveUsageCible(contrat, existing.getVehicule(), existing.getRemorque());
+                Long usageId = usage == null ? null : usage.getId();
+                String key = existing.getGarantie().getId() + ":" + usageId + ":" + exception.getMessage();
+                var blocker = groupedBlockers.computeIfAbsent(key, ignored ->
+                        new RecalculTarifsBrouillonResponse.BlocageTarif(existing.getGarantie().getId(),
+                                garantieLabel(existing.getGarantie()), usageId,
+                                usage == null ? null : firstNonNull(usage.getCode(), usage.getLibelle()),
+                                exception.getMessage(), new ArrayList<>()));
+                blocker.cibles().add(tariffRecalculationTargetLabel(existing));
             }
         }
 
@@ -583,18 +660,40 @@ public class ContratService {
 
         QuittanceResponse before = calculateDraftQuittance(contrat, current, vehicules, remorques);
         QuittanceResponse after = blockers.isEmpty()
-                ? calculateDraftQuittance(contrat, recalculated, vehicules, remorques)
+                ? calculateDraftQuittance(pricing, recalculated, vehicules, remorques)
                 : null;
         RecalculTarifsBrouillonResponse response = RecalculTarifsBrouillonResponse.builder()
                 .contratId(contrat.getId())
+                .grilleActuelleId(contrat.getGrilleTarifaire() == null ? null : contrat.getGrilleTarifaire().getId())
+                .grilleActuelle(contrat.getGrilleTarifaire() == null ? null : contrat.getGrilleTarifaire().getLibelle())
+                .grilleCibleId(pricing.getGrilleTarifaire().getId())
+                .grilleCible(pricing.getGrilleTarifaire().getLibelle())
+                .changementGrille(switching)
                 .applicable(blockers.isEmpty())
-                .recalculNecessaire(blockers.isEmpty() && changed > 0)
+                .recalculNecessaire(blockers.isEmpty() && (changed > 0 || switching))
                 .nombreGarantiesModifiees(changed)
                 .blocages(blockers)
+                .blocagesGroupes(new ArrayList<>(groupedBlockers.values()))
                 .avant(before)
                 .apres(after)
                 .build();
+        response = response.toBuilder().empreinte(tariffRecalculationFingerprint(response, contrat, current, vehicules, remorques)).build();
         return new DraftTariffRecalculation(response, current, recalculated);
+    }
+
+    private String tariffRecalculationFingerprint(RecalculTarifsBrouillonResponse response, Contrat contrat,
+            List<ContratGarantie> garanties, List<Vehicule> vehicules, List<Remorque> remorques) {
+        List<String> revisions = new ArrayList<>();
+        for (BaseEntity entity : java.util.stream.Stream.of(List.of(contrat), garanties, vehicules, remorques)
+                .flatMap(Collection::stream).toList()) {
+            revisions.add(org.hibernate.Hibernate.getClass(entity).getName() + ":" + entity.getId() + ":" + entity.getUpdatedAt());
+        }
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(objectMapper.writeValueAsBytes(List.of(response, revisions))));
+        } catch (java.io.IOException | java.security.NoSuchAlgorithmException error) {
+            throw new IllegalStateException("Empreinte de previsualisation indisponible", error);
+        }
     }
 
     private void validateDraftForTariffRecalculation(Contrat contrat) {
@@ -629,28 +728,82 @@ public class ContratService {
                 : existing.getSourceValeurSelectionnee().name());
 
         LigneGrilleTarifaire line = existing.getLigneGrilleTarifaire();
-        if (line != null) {
-            if (!Boolean.TRUE.equals(line.getActif())
-                    || line.getGrilleTarifaire() == null
-                    || !Objects.equals(line.getGrilleTarifaire().getId(), contrat.getGrilleTarifaire().getId())) {
-                throw new BadRequestException("la ligne tarifaire selectionnee n'est plus active dans la grille du contrat");
+        Garantie garantie = existing.getGarantie();
+        Usage usage = resolveUsageCible(contrat, existing.getVehicule(), existing.getRemorque());
+        Long agenceId = contrat.getAgence().getId();
+        if (garantie.getTypeGarantie() != TypeGarantie.PERSONNE
+                && !Boolean.TRUE.equals(garantie.getResponsabiliteCivile())) {
+            ModeTarificationGarantie mode = existing.getModeSelectionne() != null ? existing.getModeSelectionne()
+                    : line == null ? null : line.getModeTarification();
+            List<LigneGrilleTarifaire> candidates = matchingTariffLines(contrat, garantie, usage,
+                    existing.getVehicule(), existing.getRemorque(), mode);
+            LigneGrilleTarifaire selected = candidates.stream()
+                    .filter(candidate -> line != null && Objects.equals(candidate.getId(), line.getId()))
+                    .findFirst().orElse(null);
+            if (selected == null) {
+                if (mode == ModeTarificationGarantie.CAPITAL && line != null && line.getCapital() != null) {
+                    candidates = candidates.stream().filter(candidate -> sameAmount(candidate.getCapital(), line.getCapital())).toList();
+                }
+                if (!candidates.isEmpty()) {
+                    int specificity = candidates.stream().mapToInt(candidate -> ligneSpecificity(candidate, usage,
+                            existing.getVehicule(), existing.getRemorque())).max().orElse(0);
+                    candidates = candidates.stream().filter(candidate -> ligneSpecificity(candidate, usage,
+                            existing.getVehicule(), existing.getRemorque()) == specificity).toList();
+                }
+                if (candidates.isEmpty()) {
+                    throw new BadRequestException("Aucune ligne active compatible dans la grille actuelle. Configurez le tarif de cet usage.");
+                }
+                if (candidates.size() > 1) {
+                    throw new BadRequestException("Plusieurs lignes actives compatibles. Selectionnez la ligne dans les garanties de la cible.");
+                }
+                selected = candidates.get(0);
             }
-            input.setLigneGrilleTarifaireId(line.getId());
+            input.setLigneGrilleTarifaireId(selected.getId());
+            if (mode != null) {
+                input.setModeSelectionne(mode.name());
+            }
         }
 
         FormuleGarantiePersonne formula = existing.getFormuleGarantiePersonne();
-        if (formula != null) {
-            if (!Boolean.TRUE.equals(formula.getActif())
-                    || formula.getGrilleTarifaire() == null
-                    || !Objects.equals(formula.getGrilleTarifaire().getId(), contrat.getGrilleTarifaire().getId())) {
-                throw new BadRequestException("la formule personne selectionnee n'est plus active dans la grille du contrat");
+        if (garantie.getTypeGarantie() == TypeGarantie.PERSONNE) {
+            List<FormuleGarantiePersonne> candidates = formuleGarantiePersonneRepository.findAccessibleOptions(
+                    agenceId, contrat.getGrilleTarifaire().getId(), usage == null ? null : usage.getId(), garantie.getId());
+            FormuleGarantiePersonne selected = candidates.stream()
+                    .filter(candidate -> formula != null && Objects.equals(candidate.getId(), formula.getId()))
+                    .findFirst().orElse(null);
+            if (selected == null) {
+                String label = formula == null ? existing.getFormule() : formula.getFormule();
+                candidates = candidates.stream().filter(candidate -> hasText(label)
+                        && label.trim().equalsIgnoreCase(candidate.getFormule())).toList();
+                if (candidates.stream().anyMatch(candidate -> candidate.getUsage() != null)) {
+                    candidates = candidates.stream().filter(candidate -> candidate.getUsage() != null).toList();
+                }
+                if (candidates.size() != 1) {
+                    throw new BadRequestException(candidates.isEmpty()
+                            ? "Aucune formule active equivalente dans la grille actuelle. Selectionnez une formule dans les garanties de la cible."
+                            : "Plusieurs formules actives equivalentes. Selectionnez une formule dans les garanties de la cible.");
+                }
+                selected = candidates.get(0);
             }
-            input.setFormuleGarantiePersonneId(formula.getId());
+            input.setFormuleGarantiePersonneId(selected.getId());
         }
         if (existing.getSourceValeurSelectionnee() == SourceValeurGarantie.MANUEL) {
             input.setCapital(existing.getCapital());
         }
         return input;
+    }
+
+    private List<LigneGrilleTarifaire> matchingTariffLines(Contrat contrat, Garantie garantie, Usage usage,
+            Vehicule vehicule, Remorque remorque, ModeTarificationGarantie mode) {
+        return ligneGrilleTarifaireRepository.findAccessibleOptions(contrat.getAgence().getId(),
+                        contrat.getGrilleTarifaire().getId(), usage == null ? null : usage.getId(), garantie.getId())
+                .stream()
+                .filter(candidate -> mode == null || candidate.getModeTarification() == null || candidate.getModeTarification() == mode)
+                .filter(candidate -> candidate.getCategorieTransport() == null
+                        || (vehicule != null && vehicule.getCategorieTransport() != null
+                        && Objects.equals(candidate.getCategorieTransport().getId(), vehicule.getCategorieTransport().getId())))
+                .filter(candidate -> matchesLigneConstraints(candidate, vehicule, remorque))
+                .toList();
     }
 
     private String tariffRecalculationTargetLabel(ContratGarantie guarantee) {
@@ -665,9 +818,8 @@ public class ContratService {
     private ContratResponse saveRemorqueGarantiesTarget(Contrat contrat, int index, List<CreateContratRequest.GarantieInput> inputs) {
         List<Remorque> existing = remorqueRepository.findByContratIdOrderByCreatedAtAsc(contrat.getId());
         Remorque remorque = resolveRemorque(existing, index, "Remorque");
-        contratGarantieRepository.deleteByContratIdAndRemorqueId(contrat.getId(), remorque.getId());
-        contratGarantieRepository.flush();
         contrat.getGaranties().removeIf(garantie -> garantie.getRemorque() != null && remorque.getId().equals(garantie.getRemorque().getId()));
+        contratGarantieRepository.flush();
         Map<String, Garantie> exclusions = new LinkedHashMap<>();
         for (CreateContratRequest.GarantieInput input : orderGarantieInputsByPrimeDependency(contrat, inputs)) {
             if (input.getGarantieId() == null) {
@@ -1013,7 +1165,12 @@ public class ContratService {
     }
 
     private Contrat resolveEditableContrat(Long agenceId, Long contratId) {
-        Contrat contrat = contratRepository.findByAgenceIdAndId(agenceId, contratId)
+        return resolveEditableContrat(agenceId, contratId, false);
+    }
+
+    private Contrat resolveEditableContrat(Long agenceId, Long contratId, boolean forUpdate) {
+        Contrat contrat = (forUpdate ? contratRepository.findByAgenceIdAndIdForUpdate(agenceId, contratId)
+                : contratRepository.findByAgenceIdAndId(agenceId, contratId))
                 .orElseThrow(() -> new ResourceNotFoundException("Contrat", contratId));
         boolean editableProspection = Boolean.TRUE.equals(contrat.getProspection())
                 && contrat.getTypeContrat() == TypeContrat.FLOTTE
@@ -1054,9 +1211,8 @@ public class ContratService {
         remplacerLiensClientsCorrection(contrat, request);
         List<Vehicule> vehiculesActifs = remplacerVehiculesCorrection(contrat, request);
         List<Remorque> remorquesActives = remplacerRemorquesCorrection(contrat, request);
-        contratGarantieRepository.deleteByContratId(contrat.getId());
-        contratGarantieRepository.flush();
         contrat.getGaranties().clear();
+        contratGarantieRepository.flush();
         List<ContratGarantie> garantiesActives = replaceFinalGaranties(contrat, request, vehiculesActifs, remorquesActives);
         updateTargetCounts(contrat);
         mouvementContratService.rafraichirCorrectionInitiale(
@@ -1115,9 +1271,8 @@ public class ContratService {
         for (ContratClient link : contrat.getClients()) {
             existingClients.put(clientDraftKey(link.getRole(), Boolean.TRUE.equals(link.getPrincipalPourRole())), link.getClient());
         }
-        contratClientRepository.deleteByContratId(contrat.getId());
-        contratClientRepository.flush();
         contrat.getClients().clear();
+        contratClientRepository.flush();
         saveClientLinks(contrat, request.getClients(), request.getAgenceId(), existingClients, true);
         synchronizeCategorieClient(contrat, true);
         validateUsageForClientCategory(contrat, contrat.getUsage());
@@ -1530,27 +1685,22 @@ public class ContratService {
             }
         }
         // Remove unused generated quittances before their billable sources.
-        quittanceRepository.deleteAll(assistanceQuittances);
-        quittanceRepository.flush();
         contrat.getQuittances().removeAll(assistanceQuittances);
-        assistanceContratRepository.deleteAll(assistances);
+        quittanceRepository.flush();
+        contrat.getAssistances().removeAll(assistances);
         assistanceContratRepository.flush();
         if (!assistanceElements.isEmpty()) {
             for (ElementFacturable element : assistanceElements) {
                 elementFacturableCibleRepository.deleteByElementFacturableId(element.getId());
             }
             elementFacturableCibleRepository.flush();
-            elementFacturableRepository.deleteAll(assistanceElements);
+            contrat.getElementsFacturables().removeAll(assistanceElements);
             elementFacturableRepository.flush();
         }
-        contratGarantieRepository.deleteByContratId(contrat.getId());
-        contratClientRepository.deleteByContratId(contrat.getId());
-        contratGarantieRepository.flush();
-        contratClientRepository.flush();
         contrat.getGaranties().clear();
         contrat.getClients().clear();
-        contrat.getAssistances().clear();
-        contrat.getElementsFacturables().removeAll(assistanceElements);
+        contratGarantieRepository.flush();
+        contratClientRepository.flush();
     }
 
     private List<DraftAssistanceSnapshot> snapshotDraftAssistances(

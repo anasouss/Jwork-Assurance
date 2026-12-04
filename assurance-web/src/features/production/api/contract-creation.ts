@@ -1,4 +1,4 @@
-import { apiFetch, apiFetchBlob, apiUpload } from "@/lib/api/base";
+import { apiFetch, apiFetchBlob, apiUpload, buildQueryString } from "@/lib/api/base";
 import type {
   ApiResponse,
   ContratSummary,
@@ -139,19 +139,19 @@ export const contractCreationApi = {
     );
   },
 
-  async previewDraftTariffRecalculation(id: string) {
+  async previewDraftTariffRecalculation(id: string, grilleTarifaireId?: string) {
     return unwrap(
       await apiFetch<ApiResponse<DraftTariffRecalculation>>(
-        `/api/v1/contrats/drafts/${id}/recalcul-tarifs/preview`
+        `/api/v1/contrats/drafts/${id}/recalcul-tarifs/preview${buildQueryString({ grilleTarifaireId })}`
       )
     );
   },
 
-  async applyDraftTariffRecalculation(id: string) {
+  async applyDraftTariffRecalculation(id: string, request?: { grilleTarifaireId?: string; empreinte?: string }) {
     return unwrap(
       await apiFetch<ApiResponse<ContratSummary>>(
         `/api/v1/contrats/drafts/${id}/recalcul-tarifs`,
-        { method: "POST" }
+        { method: "POST", body: JSON.stringify(request ?? {}) }
       )
     );
   },

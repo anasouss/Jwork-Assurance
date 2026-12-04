@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Edit, Plus, RefreshCw, Settings, TriangleAlert } from "lucide-react";
+import { Edit, LoaderCircle, Plus, RefreshCw, Settings, TriangleAlert } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { AutocompleteSelect } from "@/components/ui/autocomplete-select";
 import { Badge } from "@/components/ui/badge";
@@ -23,7 +23,7 @@ import { GrilleTarifaireConfigurator } from "../components/GrilleTarifaireConfig
 import { GrilleTarifaireDialog } from "../components/GrilleTarifaireDialog";
 import { SectionCard } from "../components/SectionCard";
 import { grilleTarifaireSchema } from "../schemas";
-import { money, text } from "../utils/format";
+import { money, moneyAmount, roundMoney, text } from "../utils/format";
 import type {
   ContratSummary,
   DraftTariffRecalculation,
@@ -329,29 +329,46 @@ function TariffRecalculationDialog({
   error: Error | null;
   onRetry: () => void;
 }) {
-  const difference = (preview?.apres?.primeTotale ?? 0) - (preview?.avant?.primeTotale ?? 0);
+  const difference = amountDifference(preview?.avant?.primeTotale, preview?.apres?.primeTotale);
   const guaranteeChanges = tariffGuaranteeChanges(preview, draft);
+  const changed = guaranteeChanges.filter((change) => change.changed);
+  const unchanged = guaranteeChanges.filter((change) => !change.changed);
+  const waiting = loading || (!preview && !error);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
-        <DialogHeader>
+      <DialogContent className="flex h-[min(820px,90dvh)] max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-6xl" showCloseButton={!applying}>
+        <DialogHeader className="shrink-0 border-b px-6 py-5 pr-12 text-left">
           <DialogTitle>{switching ? "Changer de grille tarifaire" : "Recalculer les tarifs"}</DialogTitle>
           <DialogDescription>
-            Les véhicules, remorques, usages, garanties sélectionnées et assistances seront conservés. Les tarifs seront actualisés après confirmation.
+            Le parc, les usages, les garanties sélectionnées et les assistances sont conservés.
           </DialogDescription>
         </DialogHeader>
 
-        {loading ? <p role="status" className="text-sm text-muted-foreground">Vérification des usages et calcul des tarifs...</p> : error ? (
+        <div className="min-h-0 flex-1 overflow-auto p-4 sm:p-6" aria-busy={waiting}>
+        {waiting ? (
+          <div className="grid gap-6">
+            <div role="status" className="flex items-center gap-3 text-sm font-medium">
+              <LoaderCircle className="size-5 shrink-0 animate-spin text-emerald-600 motion-reduce:animate-none" aria-hidden="true" />
+              Vérification des usages et calcul des tarifs...
+            </div>
+            <div aria-hidden="true" className="grid grid-cols-3 gap-3 motion-safe:animate-pulse">
+              {[0, 1, 2].map((item) => <div key={item} className="h-20 rounded-md bg-muted" />)}
+            </div>
+            <div aria-hidden="true" className="grid gap-3 motion-safe:animate-pulse">
+              {[0, 1, 2, 3, 4].map((item) => <div key={item} className="h-12 rounded bg-muted/60" />)}
+            </div>
+          </div>
+        ) : error ? (
           <Alert variant="destructive">
             <AlertTitle>Prévisualisation indisponible</AlertTitle>
             <AlertDescription>{error.message}</AlertDescription>
             <Button type="button" variant="outline" size="sm" className="mt-3" onClick={onRetry}><RefreshCw className="size-4" />Réessayer</Button>
           </Alert>
         ) : null}
-        {!loading && !error && switching && preview ? (
-          <p className="text-sm font-medium">{preview.grilleActuelle || "Sans grille"} → {preview.grilleCible}</p>
+        {!waiting && !error && switching && preview ? (
+          <p className="mb-4 break-words text-sm font-medium">{preview.grilleActuelle || "Sans grille"} → {preview.grilleCible}</p>
         ) : null}
-        {!loading && !error && preview?.blocages.length ? (
+        {!waiting && !error && preview?.blocages.length ? (
           <Alert variant="destructive">
             <TriangleAlert />
             <AlertTitle>Changement impossible · {preview.blocagesGroupes?.length || preview.blocages.length} problème(s)</AlertTitle>
@@ -374,55 +391,41 @@ function TariffRecalculationDialog({
               ) : preview.blocages.map((blocker) => <p key={blocker}>{blocker}</p>)}
             </AlertDescription>
           </Alert>
-        ) : !loading && !error && preview ? (
-          <div className="grid grid-cols-1 gap-3 rounded-md border p-3 text-sm sm:grid-cols-3">
-            <TariffAmount label="Total actuel" value={preview?.avant?.primeTotale} />
-            <TariffAmount label="Nouveau total" value={preview?.apres?.primeTotale} emphasized />
-            <TariffAmount label="Écart" value={difference} emphasized={difference !== 0} />
+        ) : !waiting && !error && preview ? (
+          <div className="mb-5 grid grid-cols-1 divide-y border-y bg-muted/30 text-sm sm:grid-cols-3 sm:divide-x sm:divide-y-0 [&>div]:p-4">
+            <TariffAmount label="Total actuel TTC" value={preview.avant?.primeTotale} />
+            <TariffAmount label="Nouveau total TTC" value={preview.apres?.primeTotale} emphasized />
+            <TariffAmount label="Écart TTC" value={difference} emphasized={difference != null && difference !== 0} />
           </div>
         ) : null}
 
-        {!loading && !error && preview?.applicable && !preview.recalculNecessaire ? (
+        {!waiting && !error && preview?.applicable && !preview.recalculNecessaire ? (
           <p className="text-sm text-muted-foreground">Les tarifs enregistrés sont déjà à jour.</p>
         ) : null}
-        {!loading && !error && preview?.recalculNecessaire ? (
-          <div className="grid gap-2">
-            <p className="text-sm text-muted-foreground">
-              {preview.nombreGarantiesModifiees} garantie(s) seront actualisées. Cette opération ne modifie pas les assistances.
-            </p>
-            {guaranteeChanges.length > 0 ? <div className="max-h-72 overflow-auto rounded-md border">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Véhicule / remorque</TableHead>
-                    <TableHead>Garantie</TableHead>
-                    <TableHead>Modifications</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {guaranteeChanges.map((change) => (
-                    <TableRow key={change.key}>
-                      <TableCell className="whitespace-nowrap align-top font-medium">{change.target}</TableCell>
-                      <TableCell className="align-top">{change.guarantee}</TableCell>
-                      <TableCell className="min-w-[260px] align-top text-xs">
-                        {change.fields.map((field) => <div key={field}>{field}</div>)}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div> : null}
+        {!waiting && !error && preview?.applicable ? (
+          <div className="grid gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+              <span className="font-medium">{changed.length} garantie(s) modifiée(s) · {unchanged.length} inchangée(s)</span>
+              <span className="text-xs text-muted-foreground">Primes nettes en MAD</span>
+            </div>
+            {changed.length > 0 ? <TariffComparisonTable changes={changed} /> : <p className="text-sm text-muted-foreground">Aucun changement de prime ni de conditions de garantie.</p>}
+            {unchanged.length > 0 ? (
+              <details className="border-t pt-4">
+                <summary className="cursor-pointer text-sm font-medium">Garanties inchangées ({unchanged.length})</summary>
+                <div className="mt-3"><TariffComparisonTable changes={unchanged} /></div>
+              </details>
+            ) : null}
           </div>
         ) : null}
-
-        <DialogFooter>
+        </div>
+        <DialogFooter className="shrink-0 border-t bg-background px-6 py-4">
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={applying}>
             Annuler
           </Button>
           <Button
             type="button"
             onClick={onApply}
-            disabled={!preview?.applicable || !preview.recalculNecessaire || applying || loading || Boolean(error)}
+            disabled={!preview?.applicable || !preview.recalculNecessaire || applying || waiting || Boolean(error)}
           >
             <RefreshCw className={applying ? "size-4 animate-spin" : "size-4"} />
             {switching ? "Appliquer et recalculer" : "Appliquer le recalcul"}
@@ -437,20 +440,75 @@ type TariffGuarantee = NonNullable<QuittancePreview["garanties"]>[number];
 
 function tariffGuaranteeChanges(preview?: DraftTariffRecalculation, draft?: ContratSummary) {
   const before = new Map((preview?.avant?.garanties ?? []).map((item) => [tariffGuaranteeKey(item), item]));
-  return (preview?.apres?.garanties ?? []).flatMap((after) => {
+  return (preview?.apres?.garanties ?? []).map((after) => {
     const key = tariffGuaranteeKey(after);
     const current = before.get(key);
     const fields = changedTariffFields(current, after);
-    if (fields.length === 0) {
-      return [];
-    }
-    return [{
+    const previousPremium = current?.primeNette;
+    const nextPremium = after.primeNette;
+    return {
       key,
+      targetKey: `${after.vehiculeIndex == null ? "" : `v${after.vehiculeIndex}`}:${after.remorqueIndex == null ? "" : `r${after.remorqueIndex}`}`,
       target: tariffTargetLabel(after, draft),
       guarantee: [after.code, after.libelle].filter(Boolean).join(" - ") || "Garantie",
       fields,
-    }];
+      previousPremium,
+      nextPremium,
+      difference: amountDifference(previousPremium, nextPremium),
+      premiumChanged: !sameNumber(previousPremium, nextPremium),
+      changed: !current || fields.length > 0 || !sameNumber(previousPremium, nextPremium),
+    };
   });
+}
+
+function amountDifference(before?: number | null, after?: number | null) {
+  return before == null || after == null ? undefined : roundMoney(after - before);
+}
+
+function tariffMoney(value?: number | null) {
+  return value == null ? "-" : moneyAmount(value);
+}
+
+function TariffComparisonTable({ changes }: { changes: ReturnType<typeof tariffGuaranteeChanges> }) {
+  const groups = new Map<string, { target: string; changes: typeof changes }>();
+  for (const change of changes) {
+    const group = groups.get(change.targetKey) ?? { target: change.target, changes: [] };
+    group.changes.push(change);
+    groups.set(change.targetKey, group);
+  }
+  return (
+    <div className="[&>[data-slot=table-container]]:overflow-visible">
+      <Table className="min-w-[660px]">
+        <TableHeader className="sticky top-0 z-10 bg-muted shadow-sm">
+          <TableRow className="hover:bg-transparent">
+            <TableHead className="w-[48%]">Garantie</TableHead>
+            <TableHead className="text-right">Prime actuelle</TableHead>
+            <TableHead className="text-right">Nouvelle prime</TableHead>
+            <TableHead className="text-right">Écart</TableHead>
+          </TableRow>
+        </TableHeader>
+        {[...groups.entries()].map(([key, group]) => (
+          <TableBody key={key}>
+            <TableRow className="bg-emerald-50 hover:bg-emerald-50 dark:bg-emerald-950/30 dark:hover:bg-emerald-950/30">
+              <TableCell colSpan={4} className="whitespace-normal font-semibold">{group.target}</TableCell>
+            </TableRow>
+            {[...group.changes].sort((a, b) => Number(b.premiumChanged) - Number(a.premiumChanged)).map((change) => (
+              <TableRow key={change.key}>
+                <TableCell className="whitespace-normal align-top">
+                  <div className="font-medium">{change.guarantee}</div>
+                  {!change.premiumChanged ? <div className="mt-1 text-xs text-muted-foreground">Prime inchangée</div> : null}
+                  {change.fields.length > 0 ? <div className="mt-1 grid gap-1 text-xs text-muted-foreground">{change.fields.map((field) => <div key={field}>{field}</div>)}</div> : null}
+                </TableCell>
+                <TableCell className="text-right align-top tabular-nums">{tariffMoney(change.previousPremium)}</TableCell>
+                <TableCell className="text-right align-top font-semibold tabular-nums">{tariffMoney(change.nextPremium)}</TableCell>
+                <TableCell className="text-right align-top tabular-nums">{change.difference != null && change.difference > 0 ? "+" : ""}{tariffMoney(change.difference)}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        ))}
+      </Table>
+    </div>
+  );
 }
 
 function tariffGuaranteeKey(guarantee: TariffGuarantee) {
@@ -495,15 +553,8 @@ function changedTariffFields(before: TariffGuarantee | undefined, after: TariffG
   pushAmountChange(changes, "Valeur glace", before.valeurGlace, after.valeurGlace);
   pushAmountChange(changes, "Capital", before.capital, after.capital);
   pushPercentChange(changes, "Taux", before.taux, after.taux);
-  pushAmountChange(changes, "Prime", before.primeNette ?? before.primeAnnuelle, after.primeNette ?? after.primeAnnuelle);
   pushPercentChange(changes, "Franchise", before.tauxFranchise, after.tauxFranchise);
   pushAmountChange(changes, "Franchise minimale", before.franchiseMinimale, after.franchiseMinimale);
-  if (before.formuleGarantiePersonneId !== after.formuleGarantiePersonneId) {
-    changes.push("Formule tarifaire modifiée");
-  }
-  if (changes.length === 0 && before.ligneGrilleTarifaireId !== after.ligneGrilleTarifaireId) {
-    changes.push("Ligne tarifaire mise à jour");
-  }
   return changes;
 }
 
@@ -515,13 +566,14 @@ function pushTextChange(changes: string[], label: string, before?: string, after
 
 function pushAmountChange(changes: string[], label: string, before?: number, after?: number) {
   if (!sameNumber(before, after)) {
-    changes.push(`${label} : ${money(before)} → ${money(after)}`);
+    changes.push(`${label} : ${tariffMoney(before)} → ${tariffMoney(after)}`);
   }
 }
 
 function pushPercentChange(changes: string[], label: string, before?: number, after?: number) {
   if (!sameNumber(before, after)) {
-    changes.push(`${label} : ${percentValue(before)} → ${percentValue(after)}`);
+    const formatRate = (value?: number) => value == null ? "-" : `${value.toLocaleString("fr-FR", { maximumFractionDigits: 8 })} %`;
+    changes.push(`${label} : ${formatRate(before)} → ${formatRate(after)}`);
   }
 }
 
@@ -536,7 +588,7 @@ function sourceLabel(source?: string) {
   if (source === "VENALE") return "Valeur vénale";
   if (source === "NEUF") return "Valeur à neuf";
   if (source === "GLACE") return "Valeur glace";
-  if (source === "MANUELLE") return "Saisie manuelle";
+  if (source === "MANUEL" || source === "MANUELLE") return "Saisie manuelle";
   if (source === "AUCUNE") return "Aucune";
   return source ?? "";
 }
@@ -545,7 +597,7 @@ function TariffAmount({ label, value, emphasized = false }: { label: string; val
   return (
     <div className="min-w-0">
       <div className="text-xs text-muted-foreground">{label}</div>
-      <div className={emphasized ? "font-semibold tabular-nums" : "tabular-nums"}>{money(value)} MAD</div>
+      <div className={emphasized ? "font-semibold tabular-nums" : "tabular-nums"}>{tariffMoney(value)} MAD</div>
     </div>
   );
 }

@@ -20,7 +20,7 @@ public class VehiculeController {
     private final VehiculeService vehiculeService;
 
     @GetMapping("/search")
-    @PreAuthorize("hasAnyAuthority('PERM_vehicule:view', 'PERM_contrat:view', 'PERM_contrat:create', 'PERM_contrat:update')")
+    @PreAuthorize("hasAnyAuthority('PERM_contrat:view', 'PERM_contrat:create', 'PERM_contrat:update', 'PERM_contrat:renew')")
     public ResponseEntity<ApiResponse<ContratResponse.VehiculeView>> search(
             @RequestParam(required = false) String immatriculation
     ) {

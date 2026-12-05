@@ -80,7 +80,7 @@ export const guideModules: GuideModule[] = [
         title: "Tableau de bord et navigation Production",
         summary: "Utiliser les sept actions du tableau de bord et les raccourcis permanents du menu latéral.",
         route: "/app/production",
-        permissions: ["contrat:view","avenant:view","assistance:view","carte-verte:view","piece-jointe:view","attestation-stock:view","vehicule:view","garantie:view","regle-fiscale:view","usage:view","marque:view","carrosserie:view","carburant:view","sous-classe:view","categorie-transport:view","categorie-client:view","groupe-usage-attestation:view","tarif-usage:view","type-piece-jointe:view"],
+        permissions: ["contrat:view","avenant:view","assistance:view","carte-verte:view","piece-jointe:view","attestation-stock:view","garantie:view","regle-fiscale:view","usage:view","marque:view","carrosserie:view","carburant:view","sous-classe:view","categorie-transport:view","categorie-client:view","groupe-usage-attestation:view","tarif-usage:view","type-piece-jointe:view"],
         prerequisites: ["Une agence doit être active. Les actions sont affichées uniquement si votre rôle possède la permission correspondante."],
         steps: [
           { title: "Créer un dossier", description: "Cliquez sur Ajouter un dossier. Choisissez ensuite Particulier, Flotte, Convention, Assistance voyage ou Assistance automobile selon le risque à enregistrer.", action: "Ajouter un dossier" },

@@ -21,7 +21,6 @@ public final class PermissionExplanation {
             Map.entry("carte-verte", new Area("Production > Dossier > Cartes vertes", "une carte verte pour un véhicule assuré")),
             Map.entry("piece-jointe", new Area("Production > Dossier > Pièces jointes", "une pièce justificative du contrat")),
             Map.entry("attestation-stock", new Area("Production > Gestion du stock > Attestations, commandes et réceptions", "un lot d'attestations reçu d'une compagnie")),
-            Map.entry("vehicule", new Area("Production > Recherche de véhicules et sélecteurs véhicule", "un véhicule identifié par son immatriculation")),
             Map.entry("garantie", new Area("Production > Paramètres > Garanties", "la garantie Bris de glace")),
             Map.entry("regle-fiscale", new Area("Production > Paramètres > Règles fiscales", "une règle de taxe applicable à une quittance")),
             Map.entry("usage", new Area("Production > Paramètres > Usages", "l'usage d'un véhicule de tourisme")),

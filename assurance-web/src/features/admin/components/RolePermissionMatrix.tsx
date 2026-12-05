@@ -16,7 +16,7 @@ type Props = {
   onToggleMany: (permissions: AdminPermission[], checked: boolean) => void;
 };
 
-const mainProductionResources = ["contrat", "avenant", "assistance", "carte-verte", "piece-jointe", "attestation-stock", "vehicule"];
+const mainProductionResources = ["contrat", "avenant", "assistance", "carte-verte", "piece-jointe", "attestation-stock"];
 const standardActions = ["view", "create", "update"];
 const normalize = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 

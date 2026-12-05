@@ -34,7 +34,6 @@ public final class PermissionCatalog {
         resource(result, "production", "carte-verte", "Cartes vertes", "view,create,update,deactivate");
         resource(result, "production", "piece-jointe", "Pièces jointes des contrats", "view,upload,delete");
         resource(result, "production", "attestation-stock", "Stock et réceptions d’attestations", "view,create,receive,validate,cancel,configure");
-        resource(result, "production", "vehicule", "Recherche de véhicules", "view");
         resource(result, "production", "garantie", "Garanties", "view,create,update");
         resource(result, "production", "regle-fiscale", "Règles fiscales", "view,create,update,deactivate");
         resource(result, "production", "usage", "Usages", "view,create,update");

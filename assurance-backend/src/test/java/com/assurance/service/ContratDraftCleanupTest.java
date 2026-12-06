@@ -1,7 +1,9 @@
 package com.assurance.service;
 
 import com.assurance.entity.AssistanceContrat;
+import com.assurance.entity.Client;
 import com.assurance.entity.Contrat;
+import com.assurance.entity.ContratClient;
 import com.assurance.entity.ElementFacturable;
 import com.assurance.entity.Quittance;
 import com.assurance.entity.Usage;
@@ -9,6 +11,7 @@ import com.assurance.entity.Vehicule;
 import com.assurance.dto.request.AvenantRequest;
 import com.assurance.dto.request.CreateContratRequest;
 import com.assurance.enums.ModeSaisieGarantieContrat;
+import com.assurance.enums.RoleClientContrat;
 import com.assurance.enums.TypeContrat;
 import com.assurance.enums.TypeVehiculeContrat;
 import com.assurance.exception.BadRequestException;
@@ -22,6 +25,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -237,6 +242,7 @@ class ContratDraftCleanupTest {
     @Mock private ElementFacturableCibleRepository elementFacturableCibleRepository;
     @Mock private ContratGarantieRepository contratGarantieRepository;
     @Mock private ContratClientRepository contratClientRepository;
+    @Mock private ClientRepository clientRepository;
     @Mock private RemorqueRepository remorqueRepository;
     @Mock private VehiculeRepository vehiculeRepository;
     @InjectMocks private ContratService service;
@@ -450,12 +456,13 @@ class ContratDraftCleanupTest {
     }
 
     @Test
-    void draftRebuildRemovesGuaranteesAndClientLinksThroughOrphanRemovalOnly() {
+    void draftCleanupLeavesClientLinksForReconciliation() {
         contrat.getGaranties().add(new com.assurance.entity.ContratGarantie());
-        contrat.getClients().add(new com.assurance.entity.ContratClient());
+        var link = new ContratClient();
+        contrat.getClients().add(link);
         doAnswer(invocation -> {
             assertThat(contrat.getGaranties()).isEmpty();
-            assertThat(contrat.getClients()).isEmpty();
+            assertThat(contrat.getClients()).containsExactly(link);
             return null;
         }).when(contratGarantieRepository).flush();
 
@@ -464,6 +471,68 @@ class ContratDraftCleanupTest {
         verify(contratGarantieRepository, never()).deleteByContratId(any());
         verify(contratClientRepository, never()).deleteByContratId(any());
         verify(contratGarantieRepository).flush();
+    }
+
+    @Test
+    void draftSaveKeepsExistingSubscriberAndRemovesOnlyOmittedLinks() {
+        Client client = existingClient();
+        var subscriber = ContratClient.builder().contrat(contrat).client(client).role(RoleClientContrat.SOUSCRIPTEUR).build();
+        var oldOwner = ContratClient.builder().contrat(contrat).client(client).role(RoleClientContrat.PROPRIETAIRE).build();
+        contrat.getClients().addAll(List.of(subscriber, oldOwner));
+        var input = clientInput(RoleClientContrat.SOUSCRIPTEUR);
+        input.setPrincipalPourRole(true);
+
+        saveClientLinks(List.of(input));
+
+        assertThat(contrat.getClients()).containsExactly(subscriber);
+        assertThat(subscriber.getPrincipalPourRole()).isTrue();
+        verifyNoInteractions(contratClientRepository);
+    }
+
+    @Test
+    void draftSaveAllowsSameClientInTwoDifferentRoles() {
+        existingClient();
+        when(contratClientRepository.save(any(ContratClient.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        var owner = new CreateContratRequest.ClientInput();
+        owner.setRole(RoleClientContrat.PROPRIETAIRE);
+        owner.setSameAsRole(RoleClientContrat.SOUSCRIPTEUR);
+
+        saveClientLinks(List.of(clientInput(RoleClientContrat.SOUSCRIPTEUR), owner));
+
+        assertThat(contrat.getClients()).extracting(ContratClient::getRole)
+                .containsExactlyInAnyOrder(RoleClientContrat.SOUSCRIPTEUR, RoleClientContrat.PROPRIETAIRE);
+    }
+
+    @Test
+    void draftSaveRejectsDuplicateRoleResolvedThroughAliasBeforeInsertingLinks() {
+        existingClient();
+        var duplicate = new CreateContratRequest.ClientInput();
+        duplicate.setRole(RoleClientContrat.SOUSCRIPTEUR);
+        duplicate.setSameAsRole(RoleClientContrat.PROPRIETAIRE);
+
+        assertThatThrownBy(() -> saveClientLinks(List.of(clientInput(RoleClientContrat.SOUSCRIPTEUR),
+                clientInput(RoleClientContrat.PROPRIETAIRE), duplicate)))
+                .isInstanceOf(BadRequestException.class).hasMessageContaining("SOUSCRIPTEUR");
+        verifyNoInteractions(contratClientRepository);
+        assertThat(contrat.getClients()).isEmpty();
+    }
+
+    private Client existingClient() {
+        var client = new Client();
+        client.setId(71L);
+        when(clientRepository.findByAgenceIdAndId(1L, 71L)).thenReturn(Optional.of(client));
+        return client;
+    }
+
+    private CreateContratRequest.ClientInput clientInput(RoleClientContrat role) {
+        var input = new CreateContratRequest.ClientInput();
+        input.setClientId(71L);
+        input.setRole(role);
+        return input;
+    }
+
+    private void saveClientLinks(List<CreateContratRequest.ClientInput> inputs) {
+        ReflectionTestUtils.invokeMethod(service, "saveClientLinks", contrat, inputs, 1L, Map.of(), false);
     }
 
     @Test

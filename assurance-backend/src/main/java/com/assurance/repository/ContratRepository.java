@@ -479,6 +479,9 @@ public interface ContratRepository extends JpaRepository<Contrat, Long> {
     })
     Optional<Contrat> findByAgenceIdAndId(Long agenceId, Long id);
 
+    @Query("select c.contratOrigine.id from Contrat c where c.agence.id = :agenceId and c.id = :id")
+    Optional<Long> findOrigineIdByAgenceIdAndId(@Param("agenceId") Long agenceId, @Param("id") Long id);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select c from Contrat c where c.agence.id = :agenceId and c.id = :id")
     Optional<Contrat> findByAgenceIdAndIdForUpdate(@Param("agenceId") Long agenceId, @Param("id") Long id);

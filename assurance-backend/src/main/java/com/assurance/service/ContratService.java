@@ -52,6 +52,7 @@ import com.assurance.service.avenant.AvenantExtensionGuaranteeValidator;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -833,9 +834,13 @@ public class ContratService {
         return toResponse(contrat);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public ContratResponse finalizeDraft(Long agenceId, Long contratId, CreateContratRequest request) {
-        Contrat contrat = resolveEditableContrat(agenceId, contratId);
+        // Renewal finalization locks the original contract before the draft.
+        contratRepository.findOrigineIdByAgenceIdAndId(agenceId, contratId).ifPresent(sourceId ->
+                contratRepository.findByAgenceIdAndIdForUpdate(agenceId, sourceId)
+                        .orElseThrow(() -> new ResourceNotFoundException("Contrat", sourceId)));
+        Contrat contrat = resolveEditableContrat(agenceId, contratId, true);
         requireContractEditingPermission(contrat);
         ContratResponse before = toResponse(contrat);
         boolean correction = isCorrectionAffaireNouvelle(contrat);
@@ -1271,8 +1276,6 @@ public class ContratService {
         for (ContratClient link : contrat.getClients()) {
             existingClients.put(clientDraftKey(link.getRole(), Boolean.TRUE.equals(link.getPrincipalPourRole())), link.getClient());
         }
-        contrat.getClients().clear();
-        contratClientRepository.flush();
         saveClientLinks(contrat, request.getClients(), request.getAgenceId(), existingClients, true);
         synchronizeCategorieClient(contrat, true);
         validateUsageForClientCategory(contrat, contrat.getUsage());
@@ -1698,9 +1701,7 @@ public class ContratService {
             elementFacturableRepository.flush();
         }
         contrat.getGaranties().clear();
-        contrat.getClients().clear();
         contratGarantieRepository.flush();
-        contratClientRepository.flush();
     }
 
     private List<DraftAssistanceSnapshot> snapshotDraftAssistances(
@@ -2142,7 +2143,8 @@ public class ContratService {
             Map<String, Client> existingClients,
             boolean finalMode
     ) {
-        Map<com.assurance.enums.RoleClientContrat, Client> resolvedByRole = new HashMap<>();
+        Map<RoleClientContrat, Client> resolvedByRole = new HashMap<>();
+        Map<ClientRoleKey, ClientRoleSelection> selections = new LinkedHashMap<>();
         List<CreateContratRequest.ClientInput> aliasInputs = new ArrayList<>();
         for (CreateContratRequest.ClientInput input : inputs == null ? List.<CreateContratRequest.ClientInput>of() : inputs) {
             if (input.getRole() == null) {
@@ -2165,8 +2167,7 @@ public class ContratService {
             if (finalMode) {
                 validateClientProfile(client, input.getRole());
             }
-            applyClientGroupAssignment(agenceId, input, client, contrat.getDateEffet());
-            saveClientLink(contrat, input, client);
+            addClientRoleSelection(selections, input, client);
             resolvedByRole.put(input.getRole(), client);
         }
         for (CreateContratRequest.ClientInput input : aliasInputs) {
@@ -2204,20 +2205,47 @@ public class ContratService {
             if (finalMode) {
                 validateClientProfile(client, input.getRole());
             }
-            applyClientGroupAssignment(agenceId, input, client, contrat.getDateEffet());
-            saveClientLink(contrat, input, client);
+            addClientRoleSelection(selections, input, client);
             resolvedByRole.put(input.getRole(), client);
+        }
+        for (ClientRoleSelection selection : selections.values()) {
+            applyClientGroupAssignment(agenceId, selection.input(), selection.client(), contrat.getDateEffet());
+        }
+        reconcileClientLinks(contrat, selections);
+    }
+
+    private void addClientRoleSelection(Map<ClientRoleKey, ClientRoleSelection> selections,
+            CreateContratRequest.ClientInput input, Client client) {
+        var key = new ClientRoleKey(client.getId(), input.getRole());
+        if (selections.putIfAbsent(key, new ClientRoleSelection(input, client)) != null) {
+            throw new BadRequestException("Ce client est renseigné plusieurs fois pour le rôle " + input.getRole() + ".");
         }
     }
 
-    private void saveClientLink(Contrat contrat, CreateContratRequest.ClientInput input, Client client) {
-        ContratClient link = contratClientRepository.save(ContratClient.builder()
-                .contrat(contrat)
-                .client(client)
-                .role(input.getRole())
-                .principalPourRole(input.isPrincipalPourRole())
-                .build());
-        contrat.getClients().add(link);
+    private void reconcileClientLinks(Contrat contrat, Map<ClientRoleKey, ClientRoleSelection> selections) {
+        contrat.getClients().removeIf(link -> {
+            var selection = selections.remove(new ClientRoleKey(link.getClient().getId(), link.getRole()));
+            if (selection == null) {
+                return true;
+            }
+            link.setPrincipalPourRole(selection.input().isPrincipalPourRole());
+            return false;
+        });
+        for (ClientRoleSelection selection : selections.values()) {
+            ContratClient link = contratClientRepository.save(ContratClient.builder()
+                    .contrat(contrat)
+                    .client(selection.client())
+                    .role(selection.input().getRole())
+                    .principalPourRole(selection.input().isPrincipalPourRole())
+                    .build());
+            contrat.getClients().add(link);
+        }
+    }
+
+    private record ClientRoleKey(Long clientId, RoleClientContrat role) {
+    }
+
+    private record ClientRoleSelection(CreateContratRequest.ClientInput input, Client client) {
     }
 
     private void validateClientProfile(Client client, com.assurance.enums.RoleClientContrat role) {

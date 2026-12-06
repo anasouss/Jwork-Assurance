@@ -18,7 +18,7 @@ const savedSession = z.object({
 const key = 'assurance.mobile.session.v1';
 const biometricKey = 'assurance.mobile.unlock.v1';
 const storage = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
-const biometricStorage = { ...storage, requireAuthentication: true, authenticationPrompt: 'Déverrouiller Assurance' };
+const biometricStorage = { ...storage, requireAuthentication: true, authenticationPrompt: 'Déverrouiller Skay Assurance' };
 function canUnlockWithBiometrics() {
   return (Platform.OS === 'ios' || Platform.OS === 'android')
     && Constants.executionEnvironment !== ExecutionEnvironment.StoreClient

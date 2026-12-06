@@ -1,9 +1,11 @@
 import type { ExpoConfig } from 'expo/config';
 
 const projectId = '707ac672-852a-4527-9445-fb6af4fa8177';
+const productMark = './assets/product-mark.png';
 
 const config: ExpoConfig = {
-  name: 'Assurance',
+  name: 'Skay Assurance',
+  icon: productMark,
   slug: 'assurance-mobile',
   owner: 'tensey',
   scheme: 'assurance-mobile',
@@ -26,7 +28,8 @@ const config: ExpoConfig = {
   extra: { eas: { projectId } },
   plugins: [
     'expo-router',
-    ['expo-secure-store', { faceIDPermission: 'Autoriser Assurance à utiliser Face ID pour déverrouiller votre session.' }],
+    ['expo-secure-store', { faceIDPermission: 'Autoriser Skay Assurance à utiliser Face ID pour déverrouiller votre session.' }],
+    ['expo-splash-screen', { image: productMark, imageWidth: 160, resizeMode: 'contain', backgroundColor: '#ffffff' }],
     ['expo-build-properties', { android: { buildArchs: ['armeabi-v7a', 'arm64-v8a'] } }],
   ],
 };

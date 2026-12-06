@@ -1,4 +1,4 @@
-# Assurance Mobile
+# Skay Assurance Mobile
 
 React Native / Expo application for three **read-only** spaces: clients, agency
 employees and platform administrators. The server decides the space and access.
@@ -33,7 +33,7 @@ native packages match its compatibility manifest. `npm start` targets Expo Go
 SDK 58. A custom development build remains available with `npm run android` /
 `npm run ios` and `npm run start:dev-client`. Android package / iOS bundle IDs in `app.config.ts`
 are placeholders to finalize before store signing. Store credentials, signing,
-production server URL, app icon/splash artwork and privacy disclosures are release
+production server URL and privacy disclosures are release
 configuration; none is fabricated here.
 
 ## Screen Map

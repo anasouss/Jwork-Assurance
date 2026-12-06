@@ -13,7 +13,7 @@ export function ModuleHeader({ title, subtitle }: { title: string; subtitle?: st
       <View style={styles.module}>
         <View style={styles.brandLine}>
           <View style={styles.markBackground}>
-            <Image source={require('../../assets/product-mark.png')} style={styles.mark} contentFit="contain" accessibilityLabel="Assurance" />
+            <Image source={require('../../assets/product-mark.png')} style={styles.mark} contentFit="contain" accessibilityLabel="Skay Assurance" />
           </View>
           <Txt style={[styles.subtitle, { color: colors.onPrimary }]}>{subtitle || 'Mon espace assurance'}</Txt>
         </View>

@@ -37,9 +37,9 @@ export function LoginScreen() {
     <Screen fullScreen backgroundColor={colors.background} contentStyle={local.loginPage}>
     <View style={[local.brand, { backgroundColor: colors.primary }]}>
       <View style={local.logoBackground}>
-        <Image source={require('../../assets/product-mark.png')} style={local.logo} contentFit="contain" accessibilityLabel="Assurance" />
+        <Image source={require('../../assets/product-mark.png')} style={local.logo} contentFit="contain" accessible={false} />
       </View>
-      <Txt style={[local.brandName, { color: colors.onPrimary }]}>VOTRE ESPACE ASSURANCE</Txt>
+      <Txt style={[local.brandName, { color: colors.onPrimary }]}>Skay Assurance</Txt>
       <Txt title style={[local.heading, { color: colors.onPrimary }]}>Connexion</Txt>
     </View>
     <Svg width="100%" height={86} viewBox="0 0 390 86" preserveAspectRatio="none" pointerEvents="none" accessible={false}>

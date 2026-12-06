@@ -415,16 +415,30 @@ public class DevisPdfService {
                 .setBold()
                 .setFontSize(11)
                 .setKeepWithNext(true));
+        float availableWidth = document.getPdfDocument().getDefaultPageSize().getWidth()
+                - document.getLeftMargin() - document.getRightMargin();
+        float labelWidth = 64f;
+        float usageWidth = 124f;
+        int usagesPerTable = Math.max(1, (int) ((availableWidth - labelWidth) / usageWidth));
+        for (int start = 0; start < usages.size(); start += usagesPerTable) {
+            List<Usage> columns = usages.subList(start, Math.min(start + usagesPerTable, usages.size()));
+            document.add(franchiseTable(columns, codesWithFranchise, garanties, labelWidth, usageWidth, availableWidth));
+        }
+        return true;
+    }
+
+    private Table franchiseTable(List<Usage> usages, List<String> codesWithFranchise,
+            List<ContratGarantie> garanties, float labelWidth, float usageWidth, float availableWidth) {
         float[] widths = new float[1 + usages.size()];
-        Arrays.fill(widths, 1.0f);
-        widths[0] = 1.5f;
-        Table table = new Table(widths)
-                .setWidth(UnitValue.createPercentValue(35))
-                .setKeepTogether(true);
-        table.addCell(headerCell("Garanties", 1, 1));
+        Arrays.fill(widths, usageWidth);
+        widths[0] = labelWidth;
+        Table table = new Table(UnitValue.createPercentArray(widths))
+                .setWidth(UnitValue.createPointValue(Math.min(availableWidth, labelWidth + usageWidth * usages.size())))
+                .setMarginBottom(8);
+        table.addHeaderCell(headerCell("Garanties", 1, 1));
         for (Usage usage : usages) {
             String code = value(usage.getCode(), usage.getLibelle());
-            table.addCell(headerCell("Usage " + code, 1, 1));
+            table.addHeaderCell(headerCell("Usage " + code, 1, 1));
         }
 
         for (int rowIndex = 0; rowIndex < codesWithFranchise.size(); rowIndex++) {
@@ -436,9 +450,7 @@ public class DevisPdfService {
                 table.addCell(valueCell(franchise.isBlank() ? "-" : franchise, TextAlignment.CENTER, rowBackground));
             }
         }
-        document.add(table);
-        document.add(new Paragraph(" "));
-        return true;
+        return table;
     }
 
     private void writeAssistances(Document document, List<AssistanceContrat> assistances, int sectionIndex) {
@@ -711,10 +723,11 @@ public class DevisPdfService {
         if (taux.compareTo(BigDecimal.ZERO) > 0 && min.compareTo(BigDecimal.ZERO) == 0) {
             return formatPercent(taux);
         }
+        String minimum = formatMoney(min).replace(' ', '\u00a0') + "\u00a0DH";
         if (taux.compareTo(BigDecimal.ZERO) == 0) {
-            return formatMoney(min) + " DH";
+            return minimum;
         }
-        return formatPercent(taux) + " avec minimum " + formatMoney(min) + " DH";
+        return formatPercent(taux) + " avec minimum " + minimum;
     }
 
     private String markerFor(String code, List<ContratGarantie> garanties) {

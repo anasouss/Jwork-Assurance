@@ -1,15 +1,22 @@
 import { useState } from 'react';
 import { Alert, Linking, View, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
-import { LogOut, LockKeyhole, Phone } from 'lucide-react-native';
+import { Fingerprint, LogOut, LockKeyhole, Phone } from 'lucide-react-native';
 import { useSession } from '../auth/session';
 import { useTheme, type Appearance } from '../theme';
 import { Button, Choices, Detail, Row, Screen, Section, Txt } from '../components/ui';
 
 export function AccountScreen() {
-  const { session, logout } = useSession();
+  const { session, logout, biometricAvailable, biometricEnabled, setBiometricUnlock } = useSession();
   const { appearance, setAppearance, colors } = useTheme();
   const [busy, setBusy] = useState(false);
+  const [changingBiometric, setChangingBiometric] = useState(false);
+  async function toggleBiometric() {
+    setChangingBiometric(true);
+    try { await setBiometricUnlock(!biometricEnabled); }
+    catch { Alert.alert('Réglage non modifié', 'Vérifiez la configuration biométrique de cet appareil et réessayez.'); }
+    finally { setChangingBiometric(false); }
+  }
   function signOut() {
     Alert.alert('Se déconnecter ?', '', [{ text: 'Annuler', style: 'cancel' }, { text: 'Se déconnecter', style: 'destructive', onPress: () => {
       setBusy(true);
@@ -34,7 +41,11 @@ export function AccountScreen() {
     <Section title="Apparence"><Choices<Appearance> value={appearance} onChange={setAppearance}
       options={[{ value: 'system', label: 'Système' }, { value: 'light', label: 'Clair' }, { value: 'dark', label: 'Sombre' }]} /></Section>
     <Section title="Sécurité"><Row title="Mot de passe" subtitle="Modifier mon mot de passe" icon={LockKeyhole} onPress={() => router.push('/password')} />
-      <Button title="Se déconnecter" icon={LogOut} secondary danger busy={busy} onPress={signOut} /></Section>
+      {(biometricAvailable || biometricEnabled) && <Button
+        title={biometricEnabled ? 'Désactiver la biométrie' : 'Activer la biométrie'}
+        icon={Fingerprint} secondary busy={changingBiometric} disabled={busy} onPress={() => void toggleBiometric()}
+      />}
+      <Button title="Se déconnecter" icon={LogOut} secondary danger busy={busy} disabled={changingBiometric} onPress={signOut} /></Section>
     {telephone && <Section title="Votre agence"><Button title="Appeler l’agence" icon={Phone} secondary onPress={() => {
       const number = telephone.replace(/[^+0-9]/g, '');
       if (number) void Linking.openURL(`tel:${number}`).catch(() => Alert.alert('Appel indisponible'));

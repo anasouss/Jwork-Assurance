@@ -38,11 +38,11 @@ export function NavigationDock({ state, descriptors, emitter, navigateToTab, ins
     style={[styles.area, { paddingBottom: Math.max(insets.bottom, 12) }]}>
     <View style={[styles.dock, { backgroundColor: colors.dock }]}>
       {state.routes.map((route) => {
-        const { options } = descriptors[route.key];
+        const options = descriptors[route.key]?.options;
         const selected = route.key === selectedKey;
         const expanded = route.key === expandedKey;
         const color = expanded ? colors.onPrimary : colors.onDock;
-        const title = options.title ?? route.name;
+        const title = options?.title ?? route.name;
         return <Pressable key={route.key} accessibilityRole="tab" accessibilityLabel={title}
           accessibilityState={{ selected }}
           style={[styles.item, { flex: expanded ? 1.8 : 1, backgroundColor: expanded ? colors.primary : 'transparent' }]}
@@ -52,7 +52,7 @@ export function NavigationDock({ state, descriptors, emitter, navigateToTab, ins
             if (!selected && !event.defaultPrevented) navigateToTab(route.key);
           }}>
           <View style={styles.content} pointerEvents="none">
-            <View style={styles.icon}>{options.tabBarIcon?.({ focused: selected, color, size: 22 })}</View>
+            <View style={styles.icon}>{options?.tabBarIcon?.({ focused: selected, color, size: 22 })}</View>
             {expanded && <Text style={[styles.label, { color }]}>{title}</Text>}
           </View>
         </Pressable>;

@@ -92,6 +92,39 @@ the previous portal API accepted but ignored those filter query parameters.
   by that app and cannot be revoked by this client.
 - No telemetry, push registration, advertising SDK, camera or microphone request.
 
+## Biometrics And OTA Releases
+
+- On a native build, enable biometric unlock under **Compte > Sécurité**. The
+  next cold launch waits on the sign-in screen until the user chooses biometric
+  unlock or enters their password. Unlock requires an OS-protected SecureStore
+  entry, then normal server refresh. No password or biometric data is stored.
+  The refresh token stays in device-only SecureStore; this is a local app lock,
+  not server-side biometric authentication. A successful password sign-in resets
+  the opt-in, and logout or password change clears it.
+- Use a real development/release build to test biometrics, not Expo Go. Test
+  cancellation, locked-out or changed biometrics, expired/revoked sessions,
+  password fallback, network retry and logout. A client requiring a password
+  change must still complete that change after unlocking.
+- The public UUID for `@tensey/assurance-mobile` is set in `app.config.ts`;
+  no project ID environment variable is needed. Set `EXPO_PUBLIC_API_URL` to
+  the HTTPS backend URL ending in `/api/v1` in the project's `preview` EAS
+  environment. Set the final Android and iOS app IDs before store publishing.
+- Build and install a new native release before publishing to it. Android builds
+  contain only `armeabi-v7a` and `arm64-v8a`; use an ARM device/emulator for
+  native testing. Preview builds are for internal distribution.
+
+```sh
+eas build --platform android --profile preview
+eas update --channel preview --environment preview --message "Verify OTA delivery"
+```
+
+On a physical release device, publish a visible JS-only change, cold-start
+online, allow it to download, then force-close and reopen to verify it applied.
+Verify an offline launch still works without waiting for an update (API access
+still needs connectivity). There is no production build profile yet.
+Fingerprint runtime matching keeps updates on compatible native builds. Native
+dependency and build-configuration changes require a new build.
+
 ## Release Verification Still Required
 
 Use real authorized test accounts against a staging backend, not production data.

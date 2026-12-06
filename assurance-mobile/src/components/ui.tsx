@@ -146,9 +146,9 @@ export function Collection<T extends { id: string }>({ items, render, loading, e
     <NetworkNotice />
     <FlatList data={items} keyExtractor={(item) => item.id} renderItem={({ item }) => <>{render(item)}</>}
       contentContainerStyle={[styles.list, { paddingBottom: 32 + dockHeight }]} keyboardShouldPersistTaps="handled" initialNumToRender={12} showsVerticalScrollIndicator={false}
-      ListHeaderComponent={header || (error && items.length > 0) ? <View style={styles.listHeader}>{header}{error && items.length > 0 && <Notice message={error.message} error />}</View> : null}
+      ListHeaderComponent={header || (error && items.length > 0) ? <View style={styles.listHeader}>{header}{error && items.length > 0 && <Notice message={error.message} error />}</View> : undefined}
       ListEmptyComponent={<State loading={loading} error={error} empty={empty} retry={refresh} />}
-      ListFooterComponent={more ? <View style={styles.footer}><Button title="Afficher la suite" secondary onPress={next} busy={fetchingMore} /></View> : null}
+      ListFooterComponent={more ? <View style={styles.footer}><Button title="Afficher la suite" secondary onPress={next} busy={fetchingMore} /></View> : undefined}
       onRefresh={refresh} refreshing={refreshing} progressViewOffset={0} />
   </SafeAreaView>;
 }

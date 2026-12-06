@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { Image } from 'expo-image';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { LogIn, LockKeyhole } from 'lucide-react-native';
+import { Fingerprint, LogIn, LockKeyhole } from 'lucide-react-native';
 import { useSession } from '../auth/session';
 import { Button, Field, Notice, Screen, Txt } from '../components/ui';
 import { useTheme } from '../theme';
@@ -14,19 +14,23 @@ import { RecordHeading } from '../components/headers';
 export function LoginScreen() {
   const { colors, dark } = useTheme();
   const insets = useSafeAreaInsets();
-  const { login } = useSession();
+  const { login, unlock, biometricAvailable, biometricEnabled } = useSession();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<'password' | 'biometric' | null>(null);
+  const inFlight = useRef(false);
+  const busy = pending !== null;
   const [error, setError] = useState('');
-  async function submit() {
-    if (busy) return;
-    setBusy(true); setError('');
+  async function submit(method: 'password' | 'biometric') {
+    if (inFlight.current || (method === 'password' && (!identifier.trim() || !password))) return;
+    inFlight.current = true;
+    setPending(method); setError('');
     try {
-      await login(identifier.trim(), password);
+      if (method === 'biometric') await unlock();
+      else await login(identifier.trim(), password);
       setPassword('');
     } catch (failure) { setError(failure instanceof Error ? failure.message : 'Connexion impossible.'); }
-    finally { setBusy(false); }
+    finally { inFlight.current = false; setPending(null); }
   }
   return <KeyboardAvoidingView style={local.fill} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
     <StatusBar style="dark" />
@@ -42,18 +46,20 @@ export function LoginScreen() {
       <Path d="M0 0H390V1C351 22 354 65 300 66C263 67 247 57 211 72C158 97 119 84 91 59C61 32 39 31 0 18Z" fill={colors.primary} />
     </Svg>
       <View style={local.form}>
+      {biometricEnabled && biometricAvailable && <Button title="Déverrouiller avec la biométrie" icon={Fingerprint}
+        secondary busy={pending === 'biometric'} disabled={busy} onPress={() => void submit('biometric')} />}
       <Field centered label="Identifiant" value={identifier}
         onChangeText={setIdentifier} autoCapitalize="none" autoCorrect={false} editable={!busy}
         autoComplete="username" textContentType="username" />
       <Field centered label="Mot de passe" value={password} onChangeText={setPassword} secret autoCapitalize="none" autoCorrect={false}
-        autoComplete="current-password" textContentType="password" editable={!busy} returnKeyType="go" onSubmitEditing={() => { if (identifier && password) void submit(); }} />
+        autoComplete="current-password" textContentType="password" editable={!busy} returnKeyType="go" onSubmitEditing={() => void submit('password')} />
       {error ? <Notice message={error} error /> : null}
       <Touch accessibilityRole="button" accessibilityLabel="Se connecter"
-        accessibilityState={{ disabled: busy || !identifier.trim() || !password, busy }}
-        disabled={busy || !identifier.trim() || !password} onPress={() => void submit()}
+        accessibilityState={{ disabled: busy || !identifier.trim() || !password, busy: pending === 'password' }}
+        disabled={busy || !identifier.trim() || !password} onPress={() => void submit('password')}
         style={({ pressed }) => [local.loginButton, { borderColor: dark ? colors.primary : colors.dock, backgroundColor: dark ? colors.primary : colors.dock,
           opacity: busy || !identifier.trim() || !password ? 0.55 : pressed ? 0.75 : 1 }]}>
-        {busy ? <ActivityIndicator color={dark ? colors.onPrimary : colors.onDock} /> : <LogIn size={21} color={dark ? colors.onPrimary : colors.onDock} />}
+        {pending === 'password' ? <ActivityIndicator color={dark ? colors.onPrimary : colors.onDock} /> : <LogIn size={21} color={dark ? colors.onPrimary : colors.onDock} />}
         <Txt style={[local.loginButtonText, { color: dark ? colors.onPrimary : colors.onDock }]}>Se connecter</Txt>
       </Touch>
       </View>

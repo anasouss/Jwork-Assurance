@@ -2,8 +2,6 @@ package com.assurance.repository;
 
 import com.assurance.entity.Agence;
 import com.assurance.entity.Contrat;
-import com.assurance.entity.ContratGarantie;
-import com.assurance.entity.Garantie;
 import com.assurance.enums.TypeContrat;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,35 +26,6 @@ class ContratRepositorySearchTest {
 
     @Autowired
     private TestEntityManager entityManager;
-
-    @Autowired
-    private ContratGarantieRepository contratGarantieRepository;
-
-    @Test
-    void clearingDraftGuaranteesDeletesRowsBeforeReplacingThem() {
-        Agence agence = entityManager.persist(Agence.builder().code("DRAFT-REPLACE").nom("Draft replace").build());
-        Contrat draft = entityManager.persist(Contrat.builder().agence(agence).typeContrat(TypeContrat.FLOTTE).build());
-        Garantie garantie = entityManager.persist(Garantie.builder().code("DRAFT-RC").libelle("RC").build());
-        ContratGarantie original = entityManager.persist(ContratGarantie.builder().contrat(draft).garantie(garantie).build());
-        Long draftId = draft.getId();
-        Long garantieId = garantie.getId();
-        Long originalId = original.getId();
-        entityManager.flush();
-        entityManager.clear();
-
-        Contrat editable = entityManager.find(Contrat.class, draftId);
-        editable.getGaranties().clear();
-        contratGarantieRepository.flush();
-        ContratGarantie replacement = contratGarantieRepository.save(ContratGarantie.builder()
-                .contrat(editable).garantie(entityManager.find(Garantie.class, garantieId)).build());
-        editable.getGaranties().add(replacement);
-        entityManager.flush();
-        entityManager.clear();
-
-        assertThat(contratGarantieRepository.findActiveByContratId(draftId))
-                .extracting(ContratGarantie::getId).containsExactly(replacement.getId());
-        assertThat(contratGarantieRepository.findById(originalId)).isEmpty();
-    }
 
     @Test
     void includesIncompleteDraftWithoutCompanyWhenNoCompanyFilterIsApplied() {

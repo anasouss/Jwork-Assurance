@@ -46,6 +46,8 @@ export function LoginScreen() {
       <Path d="M0 0H390V1C351 22 354 65 300 66C263 67 247 57 211 72C158 97 119 84 91 59C61 32 39 31 0 18Z" fill={colors.primary} />
     </Svg>
       <View style={local.form}>
+      {biometricEnabled && biometricAvailable && <Button title="Déverrouiller avec la biométrie" icon={Fingerprint}
+        secondary busy={pending === 'biometric'} disabled={busy} onPress={() => void submit('biometric')} />}
       <Field centered label="Identifiant" value={identifier}
         onChangeText={setIdentifier} autoCapitalize="none" autoCorrect={false} editable={!busy}
         autoComplete="username" textContentType="username" />
@@ -60,20 +62,6 @@ export function LoginScreen() {
         {pending === 'password' ? <ActivityIndicator color={dark ? colors.onPrimary : colors.onDock} /> : <LogIn size={21} color={dark ? colors.onPrimary : colors.onDock} />}
         <Txt style={[local.loginButtonText, { color: dark ? colors.onPrimary : colors.onDock }]}>Se connecter</Txt>
       </Touch>
-      {biometricEnabled && biometricAvailable && <View style={local.biometric}>
-        <View style={local.signInDivider}>
-          <View style={[local.dividerLine, { backgroundColor: colors.border }]} />
-          <Txt muted style={local.dividerLabel}>ou</Txt>
-          <View style={[local.dividerLine, { backgroundColor: colors.border }]} />
-        </View>
-        <Touch accessibilityRole="button" accessibilityLabel="Déverrouiller avec la biométrie"
-          accessibilityState={{ disabled: busy, busy: pending === 'biometric' }}
-          disabled={busy} onPress={() => void submit('biometric')}
-          style={({ pressed }) => [local.biometricButton, { backgroundColor: colors.surface, borderColor: colors.border,
-            opacity: pending === 'password' ? 0.55 : pressed ? 0.75 : 1 }]}>
-          {pending === 'biometric' ? <ActivityIndicator color={colors.text} /> : <Fingerprint size={24} color={colors.text} />}
-        </Touch>
-      </View>}
       </View>
       <View style={local.security}><LockKeyhole size={16} color={colors.text} /><Txt style={local.securityText}>Accès sécurisé</Txt></View>
     </Screen>
@@ -129,11 +117,6 @@ const local = StyleSheet.create({
   form: { gap: 22, paddingHorizontal: 26, paddingTop: 16, paddingBottom: 24, width: '100%', maxWidth: 440, alignSelf: 'center' },
   loginButton: { minHeight: 52, borderRadius: 28, borderWidth: 1.5, marginTop: 6, paddingHorizontal: 20, paddingVertical: 12, flexDirection: 'row', gap: 10, alignItems: 'center', justifyContent: 'center' },
   loginButtonText: { fontWeight: '600', textAlign: 'center', flexShrink: 1 },
-  biometric: { alignItems: 'center', gap: 10 },
-  signInDivider: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  dividerLine: { flex: 1, height: StyleSheet.hairlineWidth },
-  dividerLabel: { fontSize: 13 },
-  biometricButton: { width: 52, height: 52, borderRadius: 26, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   security: { flexDirection: 'row', gap: 8, justifyContent: 'center', paddingVertical: 20, marginTop: 'auto' },
   securityText: { fontSize: 13 },
 });

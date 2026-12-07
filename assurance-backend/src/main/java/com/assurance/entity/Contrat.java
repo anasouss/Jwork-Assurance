@@ -7,7 +7,6 @@ import com.assurance.enums.TypeContrat;
 import com.assurance.enums.ModeFacturationContrat;
 import com.assurance.enums.ModeTermeRenouvellement;
 import com.assurance.enums.TypePayeurPrime;
-import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -234,8 +233,7 @@ public class Contrat extends AuditedEntity {
     @Builder.Default
     private List<Remorque> remorques = new ArrayList<>();
 
-    // Hibernate 6.5 needs the persist-on-flush cascade to process these orphans.
-    @OneToMany(mappedBy = "contrat", cascade = CascadeType.PERSIST, orphanRemoval = true)
+    @OneToMany(mappedBy = "contrat", orphanRemoval = true)
     @Builder.Default
     private List<ContratGarantie> garanties = new ArrayList<>();
 

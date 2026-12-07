@@ -445,7 +445,8 @@ public class ContratService {
         contrat.getGaranties().removeIf(garantie -> garantie.getVehicule() != null && vehicule.getId().equals(garantie.getVehicule().getId()));
         contratGarantieRepository.flush();
         Map<String, Garantie> exclusions = new LinkedHashMap<>();
-        for (CreateContratRequest.GarantieInput input : orderGarantieInputsByPrimeDependency(contrat, inputs)) {
+        for (CreateContratRequest.GarantieInput input : orderGarantieInputsByPrimeDependency(contrat,
+                GarantieInputs.uniqueForTarget(inputs, index, null, objectMapper))) {
             if (input.getGarantieId() == null) {
                 continue;
             }
@@ -592,6 +593,14 @@ public class ContratService {
         List<ContratGarantie> current = activeGarantiesForView(contrat).stream()
                 .sorted(Comparator.comparing(ContratGarantie::getId, Comparator.nullsLast(Comparator.naturalOrder())))
                 .toList();
+        Set<String> guaranteeKeys = new HashSet<>();
+        for (ContratGarantie guarantee : current) {
+            String key = guarantee.getGarantie().getId() + ":"
+                    + garantieTargetKey(guarantee.getVehicule(), guarantee.getRemorque(), guarantee.getClient());
+            if (!guaranteeKeys.add(key)) {
+                throw new BadRequestException("Le brouillon contient des garanties en double. Corrigez les garanties avant le recalcul.");
+            }
+        }
         List<ContratGarantie> recalculatedByDependency = new ArrayList<>();
         Map<Long, ContratGarantie> recalculatedById = new HashMap<>();
         List<String> blockers = new ArrayList<>();
@@ -822,7 +831,8 @@ public class ContratService {
         contrat.getGaranties().removeIf(garantie -> garantie.getRemorque() != null && remorque.getId().equals(garantie.getRemorque().getId()));
         contratGarantieRepository.flush();
         Map<String, Garantie> exclusions = new LinkedHashMap<>();
-        for (CreateContratRequest.GarantieInput input : orderGarantieInputsByPrimeDependency(contrat, inputs)) {
+        for (CreateContratRequest.GarantieInput input : orderGarantieInputsByPrimeDependency(contrat,
+                GarantieInputs.uniqueForTarget(inputs, null, index, objectMapper))) {
             if (input.getGarantieId() == null) {
                 continue;
             }
@@ -2566,7 +2576,7 @@ public class ContratService {
     ) {
         List<ContratGarantie> garantiesCreees = new ArrayList<>();
         Map<String, Garantie> exclusions = new LinkedHashMap<>();
-        for (CreateContratRequest.GarantieInput input : request.getGaranties() == null ? List.<CreateContratRequest.GarantieInput>of() : request.getGaranties()) {
+        for (CreateContratRequest.GarantieInput input : GarantieInputs.unique(request.getGaranties(), objectMapper)) {
             if (input.getGarantieId() == null) {
                 continue;
             }
@@ -7495,7 +7505,7 @@ public class ContratService {
             Contrat contrat,
             List<CreateContratRequest.GarantieInput> inputs
     ) {
-        List<CreateContratRequest.GarantieInput> ordered = new ArrayList<>(inputs == null ? List.of() : inputs);
+        List<CreateContratRequest.GarantieInput> ordered = GarantieInputs.unique(inputs, objectMapper);
         Map<Long, Garantie> garanties = new HashMap<>();
         for (CreateContratRequest.GarantieInput input : ordered) {
             if (input != null && input.getGarantieId() != null) {

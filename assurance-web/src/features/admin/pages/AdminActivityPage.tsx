@@ -464,9 +464,10 @@ export default function AdminActivityPage() {
           </dl>
           <ActivityChanges {...detail} />
           {supportingReferences.length > 0 &&
-            <details className="group border-t pt-4">
+            <details open={detail.origin === "QUOTE_PDF_GENERATED" ? true : undefined} className="group border-t pt-4">
               <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-                <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180 motion-reduce:transition-none" />Références associées
+                <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180 motion-reduce:transition-none" />
+                {detail.origin === "QUOTE_PDF_GENERATED" ? "Éléments du devis" : "Références associées"}
               </summary>
               <dl className="mt-4 grid gap-5 text-sm sm:grid-cols-2">
                 {supportingReferences.map(group =>

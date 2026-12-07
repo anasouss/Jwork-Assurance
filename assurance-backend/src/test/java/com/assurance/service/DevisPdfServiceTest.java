@@ -1,6 +1,10 @@
 package com.assurance.service;
 
 import com.assurance.activity.ActivityAction;
+import com.assurance.activity.ActivityChange;
+import com.assurance.activity.ActivityCommand;
+import com.assurance.activity.ActivityRecordType;
+import com.assurance.activity.ActivityReference;
 import com.assurance.activity.BusinessActivityRecorder;
 import com.assurance.exception.ResourceNotFoundException;
 
@@ -20,6 +24,7 @@ import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
 
 import javax.imageio.ImageIO;
 import java.math.BigDecimal;
@@ -33,7 +38,6 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -52,9 +56,12 @@ class DevisPdfServiceTest {
     @Test
     void logsSuccessfulGenerationAgainstTheQuote() {
         assertThat(service.generate(1L, 10L, null)).isNotEmpty();
-        verify(activity).record(argThat(command -> command.action() == ActivityAction.OPENED
-                && command.agenceId().equals(1L) && command.subject().id().equals("10")
-                && command.origin().equals("QUOTE_PDF_GENERATED") && command.changes().isEmpty()));
+        ActivityCommand command = recordedScope("Tous les véhicules et remorques", "1", "1");
+        assertThat(command.action()).isEqualTo(ActivityAction.OPENED);
+        assertThat(command.agenceId()).isEqualTo(1L);
+        assertThat(command.subject().id()).isEqualTo("10");
+        assertThat(command.origin()).isEqualTo("QUOTE_PDF_GENERATED");
+        assertThat(command.references()).isEmpty();
     }
 
     @Test
@@ -119,8 +126,10 @@ class DevisPdfServiceTest {
     @Test
     void trailerOnlySelectionDoesNotIncludeVehicles() throws Exception {
         var filter = new DevisPdfFilterRequest();
-        filter.setRemorqueIds(List.of(30L));
+        filter.setRemorqueIds(List.of(30L, 999L, 30L));
         assertThat(text(filter)).contains("TRAILER-001", "200,00").doesNotContain("VEHICLE-001", "TOTAL VEHICULES");
+        assertThat(recordedScope("Sélection spécifique", "0", "1").references())
+                .containsExactly(ActivityReference.of(ActivityRecordType.REMORQUE, 30L, "TRAILER-001"));
     }
 
     @Test
@@ -128,6 +137,8 @@ class DevisPdfServiceTest {
         var filter = new DevisPdfFilterRequest();
         filter.setVehiculeIds(List.of(20L));
         assertThat(text(filter)).contains("VEHICLE-001").doesNotContain("TRAILER-001", "Usage REMORQUE");
+        assertThat(recordedScope("Sélection spécifique", "1", "0").references())
+                .containsExactly(ActivityReference.of(ActivityRecordType.VEHICULE, 20L, "VEHICLE-001"));
     }
 
     @Test
@@ -138,6 +149,28 @@ class DevisPdfServiceTest {
         var filter = new DevisPdfFilterRequest();
         filter.setUsageIds(List.of(2L));
         assertThat(text(filter)).contains("TRAILER-001").doesNotContain("VEHICLE-001", "INACTIVE-TRAILER");
+        assertThat(recordedScope("Usages spécifiques", "0", "1").references())
+                .containsExactly(ActivityReference.of(ActivityRecordType.USAGE, 2L, "Remorque"));
+    }
+
+    @Test
+    void identifiesMixedFiltersWithoutRenamingTheActivity() {
+        var filter = new DevisPdfFilterRequest();
+        filter.setVehiculeIds(List.of(20L));
+        filter.setUsageIds(List.of(2L));
+        assertThat(service.generate(1L, 10L, filter)).isNotEmpty();
+        ActivityCommand command = recordedScope("Sélection spécifique et usages spécifiques", "1", "1");
+        assertThat(command.title()).isEqualTo("PDF du devis généré");
+        assertThat(command.references()).extracting(ActivityReference::type)
+                .containsExactly(ActivityRecordType.VEHICULE, ActivityRecordType.REMORQUE, ActivityRecordType.USAGE);
+    }
+
+    private ActivityCommand recordedScope(String scope, String vehicles, String trailers) {
+        ArgumentCaptor<ActivityCommand> event = ArgumentCaptor.forClass(ActivityCommand.class);
+        verify(activity).record(event.capture());
+        ActivityCommand command = event.getValue();
+        assertThat(command.changes()).extracting(ActivityChange::afterValue).containsExactly(scope, vehicles, trailers);
+        return command;
     }
 
     @Test

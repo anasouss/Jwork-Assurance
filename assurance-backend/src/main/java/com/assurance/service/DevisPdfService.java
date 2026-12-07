@@ -1,8 +1,13 @@
 package com.assurance.service;
 
+import com.assurance.activity.ActivityAction;
+import com.assurance.activity.ActivityChange;
+import com.assurance.activity.ActivityCommand;
+import com.assurance.activity.ActivityModule;
+import com.assurance.activity.ActivityRecordType;
+import com.assurance.activity.ActivityReference;
 import com.assurance.activity.BusinessActivityRecorder;
 import com.assurance.activity.ContractActivity;
-
 import com.assurance.dto.request.DevisPdfFilterRequest;
 import com.assurance.dto.response.QuittanceResponse;
 import com.assurance.entity.AssistanceContrat;
@@ -58,6 +63,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 @Service
 @RequiredArgsConstructor
@@ -90,6 +96,8 @@ public class DevisPdfService {
             throw new BadRequestException("Le document devis est disponible uniquement pour une prospection");
         }
 
+        List<Vehicule> vehicules = filterVehicules(contrat, filter);
+        List<Remorque> remorques = filterRemorques(contrat, filter);
         byte[] result;
         try (ByteArrayOutputStream output = new ByteArrayOutputStream()) {
             PdfWriter writer = new PdfWriter(output);
@@ -98,8 +106,6 @@ public class DevisPdfService {
             document.setMargins(18, 16, 18, 16);
             document.setFont(PdfFontFactory.createFont(StandardFonts.HELVETICA));
 
-            List<Vehicule> vehicules = filterVehicules(contrat, filter);
-            List<Remorque> remorques = filterRemorques(contrat, filter);
             List<AssistanceContrat> assistances = activeAssistancesFor(contrat, vehicules);
             Map<Long, List<ContratGarantie>> garantiesByVehicule = garantiesByVehicule(contrat, vehicules);
             Map<Long, List<ContratGarantie>> garantiesByRemorque = garantiesByRemorque(contrat, remorques);
@@ -138,9 +144,47 @@ public class DevisPdfService {
         } catch (Exception ex) {
             throw new BadRequestException("Generation du devis impossible");
         }
-        businessActivityRecorder.record(ContractActivity.pdfOpened(agenceId, ContractActivity.reference(contrat),
-                "PDF du devis généré", "QUOTE_PDF_GENERATED", List.of()));
+        businessActivityRecorder.record(quotePdfActivity(agenceId, contrat, filter, vehicules, remorques));
         return result;
+    }
+
+    private ActivityCommand quotePdfActivity(Long agenceId, Contrat contrat, DevisPdfFilterRequest filter,
+            List<Vehicule> vehicules, List<Remorque> remorques) {
+        boolean byUsage = filter != null && hasIds(filter.getUsageIds());
+        boolean byTarget = filter != null && (hasIds(filter.getVehiculeIds()) || hasIds(filter.getRemorqueIds()));
+        String scope = byUsage
+                ? (byTarget ? "Sélection spécifique et usages spécifiques" : "Usages spécifiques")
+                : (byTarget ? "Sélection spécifique" : "Tous les véhicules et remorques");
+
+        List<ActivityReference> references = new ArrayList<>();
+        if (byTarget) {
+            for (Vehicule vehicule : vehicules) {
+                references.add(ActivityReference.of(ActivityRecordType.VEHICULE, vehicule.getId(),
+                        value(vehicule.getImmatriculation(), "Véhicule sans immatriculation")));
+            }
+            for (Remorque remorque : remorques) {
+                references.add(ActivityReference.of(ActivityRecordType.REMORQUE, remorque.getId(),
+                        value(remorque.getImmatriculation(), "Remorque sans immatriculation")));
+            }
+        }
+        if (byUsage) {
+            Set<Long> requestedUsages = new HashSet<>(filter.getUsageIds());
+            Map<Long, ActivityReference> usages = new LinkedHashMap<>();
+            Stream.concat(vehicules.stream().map(Vehicule::getUsage), remorques.stream().map(Remorque::getUsage))
+                    .filter(usage -> usage != null && requestedUsages.contains(usage.getId()))
+                    .forEach(usage -> usages.computeIfAbsent(usage.getId(), id -> ActivityReference.of(
+                            ActivityRecordType.USAGE, id, value(usage.getLibelle(), value(usage.getCode(), "Usage")))));
+            references.addAll(usages.values());
+        }
+        return new ActivityCommand(agenceId, ActivityModule.PRODUCTION, ActivityAction.OPENED,
+                "PDF du devis généré", "QUOTE_PDF_GENERATED", ContractActivity.reference(contrat), references,
+                List.of(new ActivityChange("Périmètre du devis - Sélection", null, scope),
+                        new ActivityChange("Périmètre du devis - Véhicules inclus", null, String.valueOf(vehicules.size())),
+                        new ActivityChange("Périmètre du devis - Remorques incluses", null, String.valueOf(remorques.size()))));
+    }
+
+    private static boolean hasIds(List<Long> ids) {
+        return ids != null && !ids.isEmpty();
     }
 
     private void writeHeader(Document document) throws Exception {

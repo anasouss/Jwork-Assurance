@@ -173,18 +173,33 @@ public class QuittancePrimeSelectionService {
         }
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public QuittancePrimeClientService.Receipt read(Long agencyId, Long paymentId, Long receiptId) {
-        payment(agencyId, paymentId, false);
-        return stored(agencyId, receipts.findByIdAndAgenceIdAndReglementId(receiptId, agencyId, paymentId)
-                .orElseThrow(() -> new ResourceNotFoundException("Quittance de prime", receiptId)));
+        ReglementClient payment = payment(agencyId, paymentId, false);
+        QuittancePrimeSelection receipt = receipts.findByIdAndAgenceIdAndReglementId(receiptId, agencyId, paymentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Quittance de prime", receiptId));
+        return readArchive(agencyId, payment, receipt);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public QuittancePrimeClientService.Receipt readAll(Long agencyId, Long paymentId) {
-        payment(agencyId, paymentId, false);
-        return stored(agencyId, receipts.findByAgenceIdAndReglementIdAndSelectionHash(agencyId, paymentId, hash(null))
-                .orElseThrow(() -> new BadRequestException("Aucune quittance de prime n'a encore été émise pour ce règlement")));
+        ReglementClient payment = payment(agencyId, paymentId, false);
+        QuittancePrimeSelection receipt = receipts.findByAgenceIdAndReglementIdAndSelectionHash(agencyId, paymentId, hash(null))
+                .orElseThrow(() -> new BadRequestException("Aucune quittance de prime n'a encore été émise pour ce règlement"));
+        return readArchive(agencyId, payment, receipt);
+    }
+
+    private QuittancePrimeClientService.Receipt readArchive(Long agencyId, ReglementClient payment, QuittancePrimeSelection receipt) {
+        QuittancePrimeClientService.Receipt result = stored(agencyId, receipt);
+        recordArchiveConsultation(payment, receipt.getId().toString(), result.reference());
+        return result;
+    }
+
+    void recordArchiveConsultation(ReglementClient payment, String receiptId, String number) {
+        businessActivityRecorder.record(receiptCommand(payment,
+                new ActivityReference(ActivityRecordType.QUITTANCE_PRIME, receiptId, "Quittance de prime " + number),
+                ActivityAction.OPENED, "PDF de la quittance de prime consulté", "PREMIUM_RECEIPT_PDF_OPENED",
+                Map.of(), Map.of(), List.of()));
     }
 
     @Transactional

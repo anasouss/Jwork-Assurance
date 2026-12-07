@@ -1,5 +1,7 @@
 package com.assurance.service;
 
+import com.assurance.activity.BusinessActivityRecorder;
+
 import com.assurance.entity.Agence;
 import com.assurance.entity.AssistanceContrat;
 import com.assurance.entity.Client;
@@ -39,7 +41,9 @@ import javax.imageio.ImageIO;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class PreTermeFlottePdfServiceTest {
@@ -49,6 +53,7 @@ class PreTermeFlottePdfServiceTest {
     private final ContratGarantieRepository contratGarantieRepository = mock(ContratGarantieRepository.class);
     private final AssistanceContratRepository assistanceContratRepository = mock(AssistanceContratRepository.class);
     private final QuittanceCalculService quittanceCalculService = mock(QuittanceCalculService.class);
+    private final BusinessActivityRecorder activity = mock(BusinessActivityRecorder.class);
 
     private PreTermeFlottePdfService service;
 
@@ -62,7 +67,8 @@ class PreTermeFlottePdfServiceTest {
                 contratGarantieRepository,
                 assistanceContratRepository,
                 quittanceCalculService,
-                new RichTextPdfRenderer()
+                new RichTextPdfRenderer(),
+                activity
         );
 
         Contrat draft = draft();
@@ -74,7 +80,7 @@ class PreTermeFlottePdfServiceTest {
         when(contratGarantieRepository.findActiveByContratId(10L)).thenReturn(garanties);
         when(assistanceContratRepository.findByContratIdAndActifTrueOrderByCreatedAtDesc(10L))
                 .thenReturn(List.of(assistance(draft, vehicule)));
-        when(quittanceCalculService.calculer(any(), any(), any(), anyInt())).thenReturn(new QuittanceCalculService.Resultat(
+        when(quittanceCalculService.calculer(any(), any(), any(), anyInt(), any(LocalDate.class))).thenReturn(new QuittanceCalculService.Resultat(
                 List.of(),
                 new BigDecimal("1100.00"),
                 new BigDecimal("170.50"),
@@ -88,6 +94,8 @@ class PreTermeFlottePdfServiceTest {
     @Test
     void generateAvecPrimeMatchesLegacyCopyAndStructure() throws Exception {
         byte[] bytes = service.generate(1L, 10L, true);
+        verify(activity).record(argThat(command -> command.title().contains("avec primes")
+                && command.subject().id().equals("10") && command.references().get(0).id().equals("11")));
         Files.createDirectories(previewDir);
         Files.write(previewDir.resolve("pre-terme-avec-prime.pdf"), bytes);
 
@@ -118,6 +126,7 @@ class PreTermeFlottePdfServiceTest {
     @Test
     void generateSansPrimeMatchesLegacyCopyAndHidesAmounts() throws Exception {
         byte[] bytes = service.generate(1L, 10L, false);
+        verify(activity).record(argThat(command -> command.title().contains("sans primes")));
         Files.createDirectories(previewDir);
         Files.write(previewDir.resolve("pre-terme-sans-prime.pdf"), bytes);
 
@@ -155,6 +164,7 @@ class PreTermeFlottePdfServiceTest {
                 .dateEcheance(LocalDate.of(2027, 12, 31))
                 .build();
         draft.setId(10L);
+        draft.getContratOrigine().setId(11L);
         draft.setCreatedAt(LocalDateTime.of(2026, 12, 15, 9, 0));
         draft.setClients(List.of(ContratClient.builder()
                 .contrat(draft)

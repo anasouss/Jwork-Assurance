@@ -27,6 +27,12 @@ public final class ContractActivity {
                 title, origin, reference(record), references(before, after), changes(before, after));
     }
 
+    public static ActivityCommand pdfOpened(Long agenceId, ActivityReference dossier, String title, String origin,
+            List<ActivityReference> related) {
+        return new ActivityCommand(agenceId, ActivityModule.PRODUCTION, ActivityAction.OPENED,
+                title, origin, dossier, related, List.of());
+    }
+
     public static List<ActivityReference> references(ContratResponse before, ContratResponse after) {
         List<ActivityReference> references = new ArrayList<>();
         if (before != null) references.addAll(references(before));

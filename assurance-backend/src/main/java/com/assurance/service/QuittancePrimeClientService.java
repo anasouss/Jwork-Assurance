@@ -29,13 +29,17 @@ public class QuittancePrimeClientService {
         return selections.issueAll(agencyId, paymentId);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public Receipt read(Long agencyId, Long paymentId) {
         ReglementClient payment = paymentRepository.findByIdAndAgenceId(paymentId, agencyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Règlement client", paymentId));
         requireValid(payment);
         if (payment.getQuittancePrimeNumero() != null || payment.getQuittancePrimeDateEmission() != null
-                || payment.getQuittancePrimeCheminStockage() != null) return stored(payment);
+                || payment.getQuittancePrimeCheminStockage() != null) {
+            Receipt result = stored(payment);
+            selections.recordArchiveConsultation(payment, "LEGACY:" + paymentId, result.reference());
+            return result;
+        }
         return selections.readAll(agencyId, paymentId);
     }
 

@@ -16,6 +16,10 @@ export default function ContratPdfPage() {
   const pdf = useQuery({
     queryKey: ["contrat-pdf", contratId, mouvementId],
     enabled: Boolean(contratId),
+    staleTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     queryFn: async () => {
       const contrat = await contractApi.getContrat(contratId, { mouvementId });
       if (contrat.prospection) {

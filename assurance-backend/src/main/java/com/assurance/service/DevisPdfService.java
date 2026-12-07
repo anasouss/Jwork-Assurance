@@ -1,5 +1,8 @@
 package com.assurance.service;
 
+import com.assurance.activity.BusinessActivityRecorder;
+import com.assurance.activity.ContractActivity;
+
 import com.assurance.dto.request.DevisPdfFilterRequest;
 import com.assurance.dto.response.QuittanceResponse;
 import com.assurance.entity.AssistanceContrat;
@@ -77,8 +80,9 @@ public class DevisPdfService {
     private final ContratRepository contratRepository;
     private final ElementFacturableCibleService elementFacturableCibleService;
     private final RichTextPdfRenderer richTextPdfRenderer;
+    private final BusinessActivityRecorder businessActivityRecorder;
 
-    @Transactional(readOnly = true)
+    @Transactional
     public byte[] generate(Long agenceId, Long contratId, DevisPdfFilterRequest filter) {
         Contrat contrat = contratRepository.findByAgenceIdAndId(agenceId, contratId)
                 .orElseThrow(() -> new ResourceNotFoundException("Contrat", contratId));
@@ -86,6 +90,7 @@ public class DevisPdfService {
             throw new BadRequestException("Le document devis est disponible uniquement pour une prospection");
         }
 
+        byte[] result;
         try (ByteArrayOutputStream output = new ByteArrayOutputStream()) {
             PdfWriter writer = new PdfWriter(output);
             PdfDocument pdf = new PdfDocument(writer);
@@ -129,10 +134,13 @@ public class DevisPdfService {
             writeAssistances(document, assistances, sectionIndex);
 
             document.close();
-            return output.toByteArray();
+            result = output.toByteArray();
         } catch (Exception ex) {
             throw new BadRequestException("Generation du devis impossible");
         }
+        businessActivityRecorder.record(ContractActivity.pdfOpened(agenceId, ContractActivity.reference(contrat),
+                "PDF du devis généré", "QUOTE_PDF_GENERATED", List.of()));
+        return result;
     }
 
     private void writeHeader(Document document) throws Exception {

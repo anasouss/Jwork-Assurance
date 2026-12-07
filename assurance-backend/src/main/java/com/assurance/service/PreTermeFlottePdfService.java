@@ -1,5 +1,8 @@
 package com.assurance.service;
 
+import com.assurance.activity.BusinessActivityRecorder;
+import com.assurance.activity.ContractActivity;
+
 import com.assurance.entity.AssistanceContrat;
 import com.assurance.entity.Client;
 import com.assurance.entity.Contrat;
@@ -79,8 +82,9 @@ public class PreTermeFlottePdfService {
     private final AssistanceContratRepository assistanceContratRepository;
     private final QuittanceCalculService quittanceCalculService;
     private final RichTextPdfRenderer richTextPdfRenderer;
+    private final BusinessActivityRecorder businessActivityRecorder;
 
-    @Transactional(readOnly = true)
+    @Transactional
     public byte[] generate(Long agenceId, Long draftId, boolean avecPrime) {
         Contrat draft = contratRepository.findByAgenceIdAndId(agenceId, draftId)
                 .orElseThrow(() -> new ResourceNotFoundException("Contrat", draftId));
@@ -98,6 +102,7 @@ public class PreTermeFlottePdfService {
         List<String> garantieCodes = garantieCodes(vehicules, garanties, assistances);
         Map<String, Integer> garantieOrder = garantieOrder(garantieCodes);
 
+        byte[] result;
         try (ByteArrayOutputStream output = new ByteArrayOutputStream()) {
             PdfDocument pdf = new PdfDocument(new PdfWriter(output));
             Document document = new Document(pdf, PageSize.A4.rotate());
@@ -125,10 +130,14 @@ public class PreTermeFlottePdfService {
             writeAssistances(document, assistances, sectionIndex);
 
             document.close();
-            return output.toByteArray();
+            result = output.toByteArray();
         } catch (Exception exception) {
             throw new BadRequestException("Génération du pré-terme impossible");
         }
+        businessActivityRecorder.record(ContractActivity.pdfOpened(agenceId, ContractActivity.reference(draft),
+                avecPrime ? "PDF du pré-terme avec primes généré" : "PDF du pré-terme sans primes généré",
+                "FLEET_PRE_RENEWAL_PDF_GENERATED", List.of(ContractActivity.reference(draft.getContratOrigine()))));
+        return result;
     }
 
     private void validateDraft(Contrat draft) {

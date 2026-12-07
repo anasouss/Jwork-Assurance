@@ -35,6 +35,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anySet;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
@@ -141,7 +142,28 @@ class QuittancePrimeSelectionServiceTest {
         when(receipts.findByIdAndAgenceIdAndReglementId(1L, 7L, 9L)).thenReturn(Optional.of(receipt));
         assertThatThrownBy(() -> service.read(7L, 9L, 1L)).isInstanceOf(BadRequestException.class);
         verify(renderer, never()).render(any(), anyString(), any(), anySet());
+        verify(activities, never()).record(any());
         assertThat(Files.exists(directory.resolve("7/9/missing.pdf"))).isFalse();
+    }
+
+    @Test
+    void recordsConsultationOnlyAfterReadingTheSavedPdf() throws Exception {
+        prepare();
+        QuittancePrimeSelection receipt = new QuittancePrimeSelection();
+        receipt.setId(1L);
+        receipt.setNumero("920260000000001");
+        receipt.setCheminStockage("7/9/existing.pdf");
+        Path path = directory.resolve(receipt.getCheminStockage());
+        Files.createDirectories(path.getParent());
+        Files.write(path, new byte[]{1, 2});
+        when(receipts.findByIdAndAgenceIdAndReglementId(1L, 7L, 9L)).thenReturn(Optional.of(receipt));
+
+        assertThat(service.read(7L, 9L, 1L).pdf()).containsExactly((byte) 1, (byte) 2);
+        verify(activities).record(argThat(command -> command.action() == ActivityAction.OPENED
+                && command.subject().type() == ActivityRecordType.QUITTANCE_PRIME
+                && command.subject().id().equals("1")
+                && command.origin().equals("PREMIUM_RECEIPT_PDF_OPENED")));
+        verify(renderer, never()).render(any(), anyString(), any(), anySet());
     }
 
     @Test

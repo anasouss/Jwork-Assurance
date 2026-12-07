@@ -1,5 +1,10 @@
 package com.assurance.service;
 
+import com.assurance.activity.ActivityRecordType;
+import com.assurance.activity.ActivityReference;
+import com.assurance.activity.BusinessActivityRecorder;
+import com.assurance.activity.ContractActivity;
+
 import com.assurance.dto.response.ClientResponse;
 import com.assurance.dto.response.ContratResponse;
 import com.assurance.dto.response.AssistanceContratResponse;
@@ -71,8 +76,9 @@ public class FlottePolicePdfService {
     private static final TableStyle DENSE_TARIFF_STYLE = new TableStyle(8f, 2.2f, 9f, true);
 
     private final ContratService contratService;
+    private final BusinessActivityRecorder businessActivityRecorder;
 
-    @Transactional(readOnly = true)
+    @Transactional
     public byte[] generate(Long agenceId, Long contratId, Long mouvementId) {
         ContratResponse contrat = contratService.get(agenceId, contratId, mouvementId);
         if (contrat.getTypeContrat() != TypeContrat.FLOTTE) {
@@ -83,6 +89,7 @@ public class FlottePolicePdfService {
         }
 
         ContratResponse.MouvementView mouvement = resolveMouvement(contrat, mouvementId);
+        byte[] result;
         try (ByteArrayOutputStream output = new ByteArrayOutputStream()) {
             PdfDocument pdf = new PdfDocument(new PdfWriter(output));
             Document document = new Document(pdf, PageSize.A4.rotate());
@@ -101,10 +108,16 @@ public class FlottePolicePdfService {
             writeQuittance(document, contrat.getQuittanceGenerale(), contrat.getAssistances(), section);
 
             document.close();
-            return output.toByteArray();
+            result = output.toByteArray();
         } catch (Exception exception) {
             throw new BadRequestException("Génération du PDF de la police flotte impossible");
         }
+        List<ActivityReference> references = mouvement == null || mouvement.getId() == null ? List.of()
+                : List.of(ActivityReference.of(ActivityRecordType.MOUVEMENT_CONTRAT, mouvement.getId(),
+                        mouvement.getNumeroMouvement() == null ? "Mouvement du contrat" : mouvement.getNumeroMouvement()));
+        businessActivityRecorder.record(ContractActivity.pdfOpened(agenceId, ContractActivity.reference(contrat),
+                "PDF de la police flotte généré", "FLEET_POLICY_PDF_GENERATED", references));
+        return result;
     }
 
     public void appendClientDocumentAnnex(

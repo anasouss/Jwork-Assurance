@@ -1,5 +1,9 @@
 package com.assurance.service;
 
+import com.assurance.activity.ActivityAction;
+import com.assurance.activity.BusinessActivityRecorder;
+import com.assurance.exception.ResourceNotFoundException;
+
 import com.assurance.dto.request.DevisPdfFilterRequest;
 import com.assurance.dto.response.QuittanceResponse;
 import com.assurance.entity.Contrat;
@@ -27,18 +31,37 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class DevisPdfServiceTest {
     private final ContratRepository contrats = mock(ContratRepository.class);
     private final ElementFacturableCibleService amounts = mock(ElementFacturableCibleService.class);
-    private final DevisPdfService service = new DevisPdfService(contrats, amounts, new RichTextPdfRenderer());
+    private final BusinessActivityRecorder activity = mock(BusinessActivityRecorder.class);
+    private final DevisPdfService service = new DevisPdfService(contrats, amounts, new RichTextPdfRenderer(), activity);
     private Contrat contrat;
 
     @TempDir
     Path previews;
+
+    @Test
+    void logsSuccessfulGenerationAgainstTheQuote() {
+        assertThat(service.generate(1L, 10L, null)).isNotEmpty();
+        verify(activity).record(argThat(command -> command.action() == ActivityAction.OPENED
+                && command.agenceId().equals(1L) && command.subject().id().equals("10")
+                && command.origin().equals("QUOTE_PDF_GENERATED") && command.changes().isEmpty()));
+    }
+
+    @Test
+    void doesNotLogAnInaccessibleQuote() {
+        assertThatThrownBy(() -> service.generate(2L, 10L, null)).isInstanceOf(ResourceNotFoundException.class);
+        verifyNoInteractions(activity);
+    }
 
     @BeforeEach
     void setUp() {

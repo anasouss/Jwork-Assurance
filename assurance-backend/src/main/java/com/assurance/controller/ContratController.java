@@ -755,6 +755,7 @@ public class ContratController {
         byte[] pdf = devisPdfService.generate(TenantContext.getCurrentAgence(), id, request);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=devis-" + id + ".pdf")
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
                 .contentType(MediaType.APPLICATION_PDF)
                 .body(pdf);
     }
@@ -768,6 +769,7 @@ public class ContratController {
         byte[] pdf = flottePolicePdfService.generate(TenantContext.getCurrentAgence(), id, mouvementId);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=police-flotte-" + id + ".pdf")
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
                 .contentType(MediaType.APPLICATION_PDF)
                 .body(pdf);
     }
@@ -781,6 +783,7 @@ public class ContratController {
         byte[] pdf = preTermeFlottePdfService.generate(TenantContext.getCurrentAgence(), draftId, avecPrime);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=pre-terme-" + draftId + ".pdf")
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
                 .contentType(MediaType.APPLICATION_PDF)
                 .body(pdf);
     }

@@ -332,6 +332,18 @@ public class ContratController {
         return ResponseEntity.ok(ApiResponse.success(contratService.updateDraft(TenantContext.getCurrentAgence(), id, request), "Brouillon enregistre"));
     }
 
+    @PutMapping("/drafts/{id}/grille-tarifaire/{grilleId}")
+    @PreAuthorize("hasAnyAuthority('PERM_contrat:create', 'PERM_contrat:update', 'PERM_contrat:renew')")
+    public ResponseEntity<ApiResponse<ContratResponse>> selectDraftTariffGrid(
+            @PathVariable Long id, @PathVariable Long grilleId
+    ) {
+        AuditRequestContext.setOperation(AuditOperationCode.CONTRACT_TARIFF_GRID_SELECTED);
+        return ResponseEntity.ok(ApiResponse.success(
+                contratService.selectDraftTariffGrid(TenantContext.getCurrentAgence(), id, grilleId),
+                "Grille tarifaire enregistree"
+        ));
+    }
+
     @PutMapping("/drafts/{id}/vehicules/{index}")
     @PreAuthorize("hasAnyAuthority('PERM_contrat:create', 'PERM_contrat:update', 'PERM_contrat:renew')")
     public ResponseEntity<ApiResponse<ContratResponse>> saveDraftVehicule(

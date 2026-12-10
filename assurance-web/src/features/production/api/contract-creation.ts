@@ -78,6 +78,13 @@ export const contractCreationApi = {
     );
   },
 
+  async selectDraftTariffGrid(id: string, grilleTarifaireId: string) {
+    return unwrap(await apiFetch<ApiResponse<ContratSummary>>(
+      `/api/v1/contrats/drafts/${id}/grille-tarifaire/${grilleTarifaireId}`,
+      { method: "PUT" }
+    ));
+  },
+
   async saveDraftVehicule(
     id: string,
     index: number,

@@ -1,4 +1,14 @@
-import type { GarantieInput, RemorqueInput, VehiculeInput } from "../types";
+import type { ContratSummary, GarantieInput, RemorqueInput, VehiculeInput } from "../types";
+
+export function requiresDraftTariffGridPreview(
+  draft?: Pick<ContratSummary, "grilleTarifaireId" | "vehicules" | "remorques" | "garanties">,
+) {
+  return Boolean(draft?.grilleTarifaireId && (
+    draft.vehicules?.some(vehicle => vehicle.usageId || vehicle.immatriculation?.trim())
+    || draft.remorques?.some(trailer => trailer.usageId || trailer.immatriculation?.trim())
+    || draft.garanties?.some(guarantee => guarantee.ligneGrilleTarifaireId || guarantee.formuleGarantiePersonneId)
+  ));
+}
 
 type FleetPricing = {
   vehicules: VehiculeInput[];

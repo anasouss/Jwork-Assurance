@@ -343,7 +343,7 @@ public class ContratService {
         enforceRenewalPeriod(contrat, request);
         if (contrat.getTypeContrat() == TypeContrat.FLOTTE
                 && !Objects.equals(contrat.getGrilleTarifaire() == null ? null : contrat.getGrilleTarifaire().getId(), request.getGrilleTarifaireId())
-                && (!contrat.getVehicules().isEmpty() || !contrat.getRemorques().isEmpty() || !contrat.getGaranties().isEmpty())) {
+                && requiresDraftTariffGridPreview(contrat)) {
             throw new BadRequestException("Previsualisez et confirmez le changement de grille dans la section Grille tarifaire.");
         }
         if (isCorrectionAffaireNouvelle(contrat)) {
@@ -351,6 +351,37 @@ public class ContratService {
         }
         applyDraftRequest(contrat, request);
         return toResponse(contrat);
+    }
+
+    static boolean requiresDraftTariffGridPreview(Contrat contrat) {
+        return contrat.getGrilleTarifaire() != null && (
+                contrat.getVehicules().stream().anyMatch(vehicle -> !Boolean.FALSE.equals(vehicle.getActif())
+                        && (vehicle.getUsage() != null || hasText(vehicle.getImmatriculation())))
+                || contrat.getRemorques().stream().anyMatch(trailer -> !Boolean.FALSE.equals(trailer.getActif())
+                        && (trailer.getUsage() != null || hasText(trailer.getImmatriculation())))
+                || contrat.getGaranties().stream().anyMatch(garantie -> !Boolean.FALSE.equals(garantie.getActif())
+                        && (garantie.getLigneGrilleTarifaire() != null || garantie.getFormuleGarantiePersonne() != null)));
+    }
+
+    @Transactional
+    public ContratResponse selectDraftTariffGrid(Long agenceId, Long contratId, Long grilleId) {
+        Contrat contrat = resolveEditableContrat(agenceId, contratId, true);
+        requireContractEditingPermission(contrat);
+        Contrat pricing = tariffGridContext(contrat, grilleId);
+        validateDraftForTariffRecalculation(pricing);
+        if (sameEntity(contrat.getGrilleTarifaire(), pricing.getGrilleTarifaire())) {
+            return toResponse(contrat);
+        }
+        if (requiresDraftTariffGridPreview(contrat)) {
+            throw new BadRequestException("Previsualisez et confirmez le changement de grille dans la section Grille tarifaire.");
+        }
+        ContratResponse before = toResponse(contrat);
+        return businessActivityRecorder.perform(() -> {
+            contrat.setGrilleTarifaire(pricing.getGrilleTarifaire());
+            contratRepository.save(contrat);
+            return toResponse(contrat);
+        }, result -> ContractActivity.draftSaveCommand(before, result,
+                "Grille tarifaire sélectionnée", "CONTRACT_TARIFF_GRID_SELECTED"));
     }
 
     @Transactional
@@ -1991,7 +2022,7 @@ public class ContratService {
         boolean permisRequis = (request.getVehicules() == null ? List.<CreateContratRequest.VehiculeInput>of() : request.getVehicules())
                 .stream()
                 .map(CreateContratRequest.VehiculeInput::getSousClasse)
-                .filter(this::hasText)
+                .filter(ContratService::hasText)
                 .map(code -> sousClasseRepository.findByCodeIgnoreCase(code)
                         .filter(item -> Boolean.TRUE.equals(item.getActif()))
                         .orElseThrow(() -> new BadRequestException("Sous-classe inactive ou inconnue")))
@@ -7297,7 +7328,7 @@ public class ContratService {
                         .build()));
     }
 
-    private boolean hasText(String value) {
+    private static boolean hasText(String value) {
         return value != null && !value.trim().isEmpty();
     }
 

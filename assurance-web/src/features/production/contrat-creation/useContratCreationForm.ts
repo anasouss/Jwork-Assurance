@@ -20,7 +20,7 @@ import { contratSchema } from "../schemas";
 import { emptyClient } from "../components/ClientSection";
 import { emptyVehicule } from "../components/VehiculeSection";
 import { validateValeurVenale } from "../utils/vehicle-validation";
-import { hasUnsavedFleetPricing } from "./tariff-grid-switch";
+import { hasUnsavedFleetPricing, requiresDraftTariffGridPreview } from "./tariff-grid-switch";
 import type {
   AssistanceDraft,
   ClientInput,
@@ -91,7 +91,7 @@ export function useContratCreationForm(
       initialCategorieClientId
     ));
   }, [initialCategorieClientId]);
-  const [vehicules, setVehicules] = useState<VehiculeInput[]>([emptyVehicule()]);
+  const [vehicules, setVehicules] = useState<VehiculeInput[]>(() => typeContrat === "FLOTTE" ? [] : [emptyVehicule()]);
   const [remorques, setRemorques] = useState<RemorqueInput[]>([]);
   const [garanties, setGaranties] = useState<GarantieInput[]>([]);
   const [quittances, setQuittances] = useState<QuittanceInput[]>(defaultQuittanceLines());
@@ -379,6 +379,7 @@ export function useContratCreationForm(
   }, [isFlotteLocationCategory, tauxRc]);
 
   useEffect(() => {
+    if (typeContrat === "FLOTTE") return;
     const garantiesReference = refs.garanties.data ?? [];
     const mandatory = garantiesReference.filter((garantie) => garantie.responsabiliteCivile);
     if (mandatory.length === 0) {
@@ -400,7 +401,7 @@ export function useContratCreationForm(
         })),
       ];
     });
-  }, [refs.garanties.data]);
+  }, [refs.garanties.data, typeContrat]);
 
   const modeSaisieGaranties: ModeSaisieGaranties = typeContrat === "PARTICULIER"
     ? saisiePrimeNette ? "MANUELLE_AVEC_PRIME_NETTE" : "MANUELLE"
@@ -647,16 +648,17 @@ export function useContratCreationForm(
   });
 
   const saveDraftMutation = useMutation({
-    mutationFn: async ({
-      payload,
-      auditOperation = "CONTRACT_DRAFT_UPDATED",
-    }: {
-      payload: CreateContratRequest;
-      auditOperation?: ContractDraftAuditOperation;
-    }) => {
+    mutationFn: async (input:
+      | { payload: CreateContratRequest; auditOperation?: ContractDraftAuditOperation }
+      | { grilleTarifaireId: string },
+    ) => {
       if (!draftId) {
         throw new Error("Brouillon introuvable pour enregistrer cette section");
       }
+      if ("grilleTarifaireId" in input) {
+        return contractCreationApi.selectDraftTariffGrid(draftId, input.grilleTarifaireId);
+      }
+      const { payload, auditOperation = "CONTRACT_DRAFT_UPDATED" } = input;
       const draft = await contractCreationApi.updateContratDraft(draftId, payload, auditOperation);
       if (typeContrat === "FLOTTE") {
         return draft;
@@ -673,7 +675,10 @@ export function useContratCreationForm(
         !options?.prospectionMode
       );
     },
-    onSuccess: async () => {
+    onSuccess: async (draft, input) => {
+      if ("grilleTarifaireId" in input) {
+        queryClient.setQueryData(["contrat-draft", draftId], draft);
+      }
       await queryClient.invalidateQueries({ queryKey: ["contrat-draft", draftId] });
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : "Enregistrement impossible"),
@@ -753,7 +758,7 @@ export function useContratCreationForm(
       && canEditForm
       && typeContrat === "FLOTTE"
       && !saveDraftMutation.isPending
-      && (pendingGrilleTarifaireId || (grilleTarifaireId
+      && (pendingGrilleTarifaireId || (requiresDraftTariffGridPreview(draftQuery.data) && grilleTarifaireId
         && idString(draftQuery.data?.grilleTarifaireId) === grilleTarifaireId
         && (draftQuery.data?.garanties?.length ?? 0) > 0))
     ),
@@ -1347,17 +1352,25 @@ export function useContratCreationForm(
   const saveGrilleSelection = (value: string) => {
     if (value === grilleTarifaireId) return;
     const saved = draftQuery.data;
-    const hasSavedFleet = Boolean((saved?.vehicules?.length ?? 0) + (saved?.remorques?.length ?? 0) + (saved?.garanties?.length ?? 0));
-    if (draftId && typeContrat === "FLOTTE" && saved && hasSavedFleet) {
+    if (draftId && typeContrat === "FLOTTE") {
       if (!value) {
-        toast.error("Choisissez une grille tarifaire compatible avec le parc enregistré.");
         return;
       }
-      if (hasUnsavedTariffChanges()) {
-        toast.error("Enregistrez les informations et garanties modifiées avant de changer de grille.");
+      if (requiresDraftTariffGridPreview(saved)) {
+        if (hasUnsavedTariffChanges()) {
+          toast.error("Enregistrez les informations et garanties modifiées avant de changer de grille.");
+          return;
+        }
+        setPendingGrilleTarifaireId(value);
         return;
       }
-      setPendingGrilleTarifaireId(value);
+      saveDraftMutation.mutate({ grilleTarifaireId: value }, {
+        onSuccess: () => {
+          setGrilleTarifaireId(value);
+          setSavedSections((current) => ({ ...current, grille: true }));
+          toast.success("Grille tarifaire enregistrée");
+        },
+      });
       return;
     }
     setGrilleTarifaireId(value);
@@ -2020,7 +2033,7 @@ function hydrateDraft(draft: ContratSummary) {
         montantCredit: nullToUndefined(vehicule.montantCredit),
         dateFinCredit: nullToUndefined(vehicule.dateFinCredit),
       } satisfies VehiculeInput))
-    : [emptyVehicule()];
+    : draft.typeContrat === "FLOTTE" ? [] : [emptyVehicule()];
 
   const remorques = (draft.remorques ?? []).map((remorque) => ({
     remorqueId: remorque.remorqueId,

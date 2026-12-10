@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hasUnsavedFleetPricing } from "./tariff-grid-switch";
+import { hasUnsavedFleetPricing, requiresDraftTariffGridPreview } from "./tariff-grid-switch";
 import type { GarantieInput, RemorqueInput, VehiculeInput } from "../types";
 
 function fleet() {
@@ -39,5 +39,29 @@ describe("fleet grid switch unsaved changes", () => {
     saved.garanties.push({ garantieId: "6", remorqueIndex: 0 });
     const current = { ...saved, garanties: [...saved.garanties].reverse() };
     expect(hasUnsavedFleetPricing(current, saved)).toBe(false);
+  });
+});
+
+describe("fleet grid selection", () => {
+  const vehicle = { vehiculeId: "10", typeVehicule: "AUTOMOBILE" };
+  const guarantee = { contratGarantieId: "1", garantieId: "5", code: "RC", libelle: "RC" };
+
+  it("allows first selection even if an incomplete target was already saved", () => {
+    expect(requiresDraftTariffGridPreview({ vehicules: [vehicle], garanties: [guarantee] })).toBe(false);
+  });
+
+  it("does not treat a blank vehicle and an unpriced default guarantee as a priced fleet", () => {
+    expect(requiresDraftTariffGridPreview({
+      grilleTarifaireId: "21", vehicules: [{ ...vehicle, immatriculation: " " }], garanties: [guarantee],
+    })).toBe(false);
+  });
+
+  it("requires preview for a real target or grid-linked guarantee on an existing grid", () => {
+    expect(requiresDraftTariffGridPreview({
+      grilleTarifaireId: "21", vehicules: [{ ...vehicle, usageId: "3" }],
+    })).toBe(true);
+    expect(requiresDraftTariffGridPreview({
+      grilleTarifaireId: "21", garanties: [{ ...guarantee, ligneGrilleTarifaireId: "12" }],
+    })).toBe(true);
   });
 });

@@ -6,6 +6,7 @@ import { AutocompleteSelect } from "@/components/ui/autocomplete-select";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { TableRowsSkeleton } from "@/components/shared/table-rows-skeleton";
 import {
   Dialog,
   DialogContent,
@@ -70,6 +71,16 @@ export function TariffGridSection({
     queryFn: () => referenceApi.personGuaranteeFormulas({ grilleId: form.grilleTarifaireId }),
     enabled: Boolean(form.grilleTarifaireId),
   });
+  const savingSelection = form.saveDraftMutation.isPending
+    && Boolean(form.saveDraftMutation.variables && "grilleTarifaireId" in form.saveDraftMutation.variables);
+  const loadingTariffs = Boolean(form.grilleTarifaireId) && (
+    lignes.isPending || formules.isPending
+    || (lignes.isFetching && !lignes.data) || (formules.isFetching && !formules.data)
+  );
+  const tariffLoadFailed = Boolean(form.grilleTarifaireId) && (
+    (lignes.isError && !lignes.data) || (formules.isError && !formules.data)
+  );
+  const showTariffSkeleton = savingSelection || loadingTariffs;
 
   const usageTabs = useMemo(() => {
     const usageIds = new Set<string>();
@@ -149,7 +160,12 @@ export function TariffGridSection({
             {form.validationErrors.grilleTarifaireId ? <span className="text-xs text-red-600">{form.validationErrors.grilleTarifaireId}</span> : null}
           </Field>
           <div className="flex items-end text-sm text-muted-foreground">
-            {selectedGrille ? (
+            {savingSelection ? (
+              <div role="status" className="flex items-center gap-2">
+                <LoaderCircle className="size-4 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                Enregistrement de la grille…
+              </div>
+            ) : selectedGrille ? (
               <div className="flex flex-wrap items-center gap-2">
                 {selectedGrille.compagnieAssuranceLibelle ? <Badge variant="outline">{selectedGrille.compagnieAssuranceLibelle}</Badge> : null}
                 {selectedGrille.description ? <span>{selectedGrille.description}</span> : <span>Modèle tarifaire sélectionné pour ce contrat flotte.</span>}
@@ -176,6 +192,7 @@ export function TariffGridSection({
             type="button"
             size="sm"
             variant="outline"
+            disabled={savingSelection}
             onClick={() => {
               if (!form.compagnieAssuranceId) {
                 toast.error("Choisissez une compagnie dans la section contrat avant de créer une grille");
@@ -188,13 +205,13 @@ export function TariffGridSection({
             {selectedGrille ? <Edit className="size-4" /> : <Plus className="size-4" />}
             {selectedGrille ? "Modifier grille" : "Créer grille"}
           </Button>
-          <Button type="button" size="sm" disabled={!selectedGrille} onClick={openConfigurator}>
+          <Button type="button" size="sm" disabled={!selectedGrille || savingSelection} onClick={openConfigurator}>
             <Settings className="size-4" />
             Configurer
           </Button>
         </div>
 
-        {form.grilleTarifaireId ? (
+        {form.grilleTarifaireId && !showTariffSkeleton && !tariffLoadFailed ? (
           <div className="flex flex-wrap items-center gap-2">
             {usageTabs.map((usage) => {
               const active = usage.id === activeUsageId;
@@ -219,21 +236,37 @@ export function TariffGridSection({
         <div className="rounded-md border">
           <div className="flex items-center justify-between border-b px-3 py-2">
             <div className="text-sm font-semibold text-blue-600">Garanties véhicule</div>
-            {activeUsage ? <Badge variant="outline">{activeUsage.code ? `Usage ${activeUsage.code}` : activeUsage.libelle}</Badge> : null}
+            {!showTariffSkeleton && activeUsage ? <Badge variant="outline">{activeUsage.code ? `Usage ${activeUsage.code}` : activeUsage.libelle}</Badge> : null}
           </div>
-          <div className="grid gap-4 p-3 xl:grid-cols-[minmax(420px,1fr)_minmax(520px,1fr)]">
+          {!savingSelection && loadingTariffs ? (
+            <p role="status" className="px-3 pt-3 text-sm text-muted-foreground">Chargement des tarifs…</p>
+          ) : null}
+          {!showTariffSkeleton && tariffLoadFailed ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
+              <p role="alert" className="text-destructive">Impossible de charger les tarifs de cette grille.</p>
+              <Button type="button" size="sm" variant="outline" onClick={() => {
+                if (lignes.isError) void lignes.refetch();
+                if (formules.isError) void formules.refetch();
+              }}>
+                <RefreshCw className="size-4" />
+                Réessayer
+              </Button>
+            </div>
+          ) : <div aria-busy={showTariffSkeleton} className="grid gap-4 p-3 xl:grid-cols-[minmax(420px,1fr)_minmax(520px,1fr)]">
             <TauxLinesTable
               lines={tauxLignes}
+              loading={showTariffSkeleton}
               emptyText={!form.grilleTarifaireId ? "Aucune grille sélectionnée." : "Aucune garantie par taux pour cet usage."}
             />
             <CapitalLinesTable
               lines={capitalLignes}
+              loading={showTariffSkeleton}
               emptyText={!form.grilleTarifaireId ? "Aucune grille sélectionnée." : "Aucune garantie par capital ou prime pour cet usage."}
             />
-          </div>
+          </div>}
         </div>
 
-        {visibleFormules.length > 0 ? (
+        {!showTariffSkeleton && !tariffLoadFailed && visibleFormules.length > 0 ? (
           <PersonnesLinesTable formules={visibleFormules} canConfigure={Boolean(selectedGrille)} onConfigure={openConfigurator} />
         ) : null}
       </div>
@@ -606,9 +639,11 @@ function TariffAmount({ label, value, emphasized = false }: { label: string; val
 
 function TauxLinesTable({
   lines,
+  loading,
   emptyText,
 }: {
   lines: ReferenceOption[];
+  loading: boolean;
   emptyText: string;
 }) {
   const groups = groupLinesByGarantie(lines);
@@ -624,7 +659,7 @@ function TauxLinesTable({
           </TableRow>
         </TableHeader>
         <TableBody>
-          {lines.length === 0 ? (
+          {loading ? <TableRowsSkeleton rows={2} colSpan={4} cellClassName="px-3 py-1.5" /> : lines.length === 0 ? (
             <TableRow>
               <TableCell colSpan={4} className="py-8 text-center text-muted-foreground">
                 {emptyText}
@@ -654,9 +689,11 @@ function TauxLinesTable({
 
 function CapitalLinesTable({
   lines,
+  loading,
   emptyText,
 }: {
   lines: ReferenceOption[];
+  loading: boolean;
   emptyText: string;
 }) {
   const groups = groupLinesByGarantie(lines);
@@ -673,7 +710,7 @@ function CapitalLinesTable({
           </TableRow>
         </TableHeader>
         <TableBody>
-          {lines.length === 0 ? (
+          {loading ? <TableRowsSkeleton rows={2} colSpan={5} cellClassName="px-3 py-1.5" /> : lines.length === 0 ? (
             <TableRow>
               <TableCell colSpan={5} className="py-8 text-center text-muted-foreground">
                 {emptyText}

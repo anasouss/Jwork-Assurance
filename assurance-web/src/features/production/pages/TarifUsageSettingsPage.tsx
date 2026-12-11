@@ -4,6 +4,7 @@ import { toast } from "@/lib/toast";
 import { Check, ChevronDown, ChevronRight, ChevronsUpDown, Edit, History, Percent, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { ServerPagination } from "@/components/shared";
 import { TableRowActions } from "@/components/shared/table-row-actions";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { PermissionButton } from "@/components/shared/permission-button";
@@ -30,6 +31,7 @@ import type { BulkUpdateTarifUsageRequest, ReferenceOption, TarifUsageAdjustment
 
 type TarifRow = UpsertTarifUsageCompagnie & { id: string; scope: "all" | "companies" };
 type TarifForm = Omit<UpsertTarifUsageRequest, "primeNette" | "primeParPlace" | "tarifsCompagnies"> & { rates: TarifRow[] };
+type TarifSave = { id?: string; value: UpsertTarifUsageRequest };
 
 export default function TarifUsageSettingsPage() {
   const queryClient = useQueryClient();
@@ -52,6 +54,7 @@ export default function TarifUsageSettingsPage() {
   const [payload, setPayload] = useState<TarifForm>(emptyTarifUsage);
   const [filterUsageId, setFilterUsageId] = useState("");
   const [tarifDialogOpen, setTarifDialogOpen] = useState(false);
+  const [coverageConfirmation, setCoverageConfirmation] = useState<{ request: TarifSave; companies: ReferenceOption[] }>();
   const [bulkDialogOpen, setBulkDialogOpen] = useState(false);
   const [resetDialogOpen, setResetDialogOpen] = useState(false);
   const [historyDialogOpen, setHistoryDialogOpen] = useState(false);
@@ -72,6 +75,10 @@ export default function TarifUsageSettingsPage() {
     dateDebut: toDateOnly(new Date())!,
   });
   const selectedUsage = usages.data?.find((usage) => usage.id === payload.usageId);
+  const activeCompanies = (compagnies.data ?? []).filter((company) => company.actif !== false);
+  const targetedCompanies = new Set(payload.rates.flatMap((row) => row.compagnieIds));
+  const hasSharedRate = payload.rates.some((row) => row.scope === "all");
+  const missingCompanies = hasSharedRate ? [] : activeCompanies.filter((company) => !targetedCompanies.has(company.id));
   const filteredTarifs = useMemo(
     () => (tarifs.data ?? []).filter((tarif) => !filterUsageId || tarif.usageId === filterUsageId),
     [filterUsageId, tarifs.data]
@@ -100,7 +107,7 @@ export default function TarifUsageSettingsPage() {
   }, [usages.data]);
 
   const save = useMutation({
-    mutationFn: ({ id, value }: { id?: string; value: UpsertTarifUsageRequest }) =>
+    mutationFn: ({ id, value }: TarifSave) =>
       id ? pricingApi.updateUsageRate(id, value) : pricingApi.createUsageRate(value),
     onSuccess: async () => {
       setEditing(null);
@@ -153,6 +160,17 @@ export default function TarifUsageSettingsPage() {
   });
 
   const update = (patch: Partial<TarifForm>) => setPayload((current) => ({ ...current, ...patch }));
+
+  function confirmCoverageChange(request: TarifSave) {
+    const previousIds = new Set(editing?.tarifsCompagnies?.map((rate) => rate.compagnieAssuranceId));
+    const wasShared = editing != null && toNumber(editing.primeNetteInitiale) !== undefined;
+    const affected = missingCompanies.filter((company) => !editing || wasShared || previousIds.has(company.id));
+    if (affected.length > 0) {
+      setCoverageConfirmation({ request, companies: affected });
+      return;
+    }
+    save.mutate(request);
+  }
 
   return (
     <div className="grid gap-4">
@@ -382,19 +400,21 @@ export default function TarifUsageSettingsPage() {
               </Field>
             ) : null}
           </div>
-          <CompanyRatesEditor rates={payload.rates} companies={compagnies.data ?? []}
+          <CompanyRatesEditor rates={payload.rates} companies={compagnies.data ?? []} missingCompanies={missingCompanies}
+            activeCompanyCount={activeCompanies.length}
             onChange={(rates) => update({ rates })} />
+          {compagnies.isError ? <p role="alert" className="text-sm text-destructive">Impossible de charger les compagnies.</p> : null}
           </div>
           <DialogFooter>
             <div className="flex items-end gap-2">
               <PermissionButton permission={editing ? "tarif-usage:update" : "tarif-usage:create"}
-                disabled={save.isPending}
+                disabled={save.isPending || !compagnies.isSuccess}
                 onClick={() => saveTarif(
                   editing,
                   payload,
                   Boolean(selectedUsage?.bySousClasse),
                   Boolean(selectedUsage?.byCarburant),
-                  save.mutate
+                  confirmCoverageChange
                 )}
               >
                 <Plus className="size-4" />
@@ -403,6 +423,25 @@ export default function TarifUsageSettingsPage() {
               <Button variant="outline" onClick={() => setTarifDialogOpen(false)}>Annuler</Button>
             </div>
           </DialogFooter>
+          <AlertDialog open={Boolean(coverageConfirmation)} onOpenChange={(open) => { if (!open) setCoverageConfirmation(undefined); }}>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Enregistrer sans ces compagnies ?</AlertDialogTitle>
+                <AlertDialogDescription>Ce tarif ne s’appliquera pas aux compagnies suivantes.</AlertDialogDescription>
+              </AlertDialogHeader>
+              <ul className="max-h-48 list-disc space-y-1 overflow-y-auto pl-5 text-sm">
+                {coverageConfirmation?.companies.map((company) => <li key={company.id}>{company.libelle}</li>)}
+              </ul>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Revenir au tarif</AlertDialogCancel>
+                <AlertDialogAction disabled={save.isPending} onClick={() => {
+                  if (coverageConfirmation) save.mutate(coverageConfirmation.request);
+                }}>
+                  Enregistrer quand même
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
         </DialogContent>
       </Dialog>
 
@@ -874,15 +913,28 @@ function useReference(path: string) {
 
 const tariffColumns = "min-[70rem]:grid-cols-[minmax(14rem,2fr)_minmax(7rem,1fr)_minmax(8rem,1fr)_minmax(9.25rem,1fr)_minmax(9.25rem,1fr)]";
 
-function CompanyRatesEditor({ rates, companies, onChange }: {
+function CompanyRatesEditor({ rates, companies, missingCompanies, activeCompanyCount, onChange }: {
   rates: TarifRow[];
   companies: ReferenceOption[];
+  missingCompanies: ReferenceOption[];
+  activeCompanyCount: number;
   onChange: (rates: TarifRow[]) => void;
 }) {
   const sharedRate = rates.find((rate) => rate.scope === "all");
 
   function updateRate(id: string, patch: Partial<TarifRow>) {
     onChange(rates.map((rate) => rate.id === id ? { ...rate, ...patch } : rate));
+  }
+
+  function addRemainingCompanies() {
+    const compagnieIds = missingCompanies.map((company) => company.id);
+    const emptyRow = rates.find((rate) => rate.scope === "companies" && rate.compagnieIds.length === 0
+      && rate.primeNette == null && rate.primeParPlace == null);
+    if (emptyRow) {
+      updateRate(emptyRow.id, { compagnieIds });
+      return;
+    }
+    onChange([...rates, newTarifRow("companies", { compagnieIds })]);
   }
 
   return (
@@ -946,6 +998,23 @@ function CompanyRatesEditor({ rates, companies, onChange }: {
           </Button>
         </div>
       ))}
+      {!sharedRate && missingCompanies.length > 0 ? (
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <details className="min-w-0 text-sm">
+            <summary className="cursor-pointer py-1.5 text-amber-700 dark:text-amber-400">
+              {activeCompanyCount - missingCompanies.length} sur {activeCompanyCount} compagnies actives sélectionnées
+              {" · "}
+              {missingCompanies.length === 1 ? "1 compagnie sans tarif" : `${missingCompanies.length} compagnies sans tarif`}
+            </summary>
+            <ul className="list-disc space-y-1 py-1 pl-5 text-muted-foreground">
+              {missingCompanies.map((company) => <li key={company.id}>{company.libelle}</li>)}
+            </ul>
+          </details>
+          <Button type="button" variant="outline" size="sm" onClick={addRemainingCompanies}>
+            <Plus className="size-4" /> Ajouter les compagnies restantes
+          </Button>
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -960,6 +1029,7 @@ function CompanySelect({ companies, value, onChange, allDisabled }: {
   return <ReferenceMultiSelect options={companies} value={value ?? []}
     onChange={(ids) => onChange(ids.length > 0 ? ids : undefined)}
     searchLabel="Rechercher une compagnie..." noResults="Aucune compagnie."
+    selectedCountLabel="compagnies sélectionnées"
     allChoice={{ label: "Toutes les compagnies", selected: allSelected, disabled: allDisabled,
       toggle: () => onChange(allSelected ? undefined : []) }} />;
 }
@@ -980,6 +1050,7 @@ function ReferenceMultiSelect({
   searchLabel,
   noResults,
   allChoice,
+  selectedCountLabel,
 }: {
   options: ReferenceOption[];
   value: string[];
@@ -987,6 +1058,7 @@ function ReferenceMultiSelect({
   searchLabel: string;
   noResults: string;
   allChoice?: { label: string; selected: boolean; disabled?: boolean; toggle: () => void };
+  selectedCountLabel?: string;
 }) {
   const available = options.filter((option) => option.actif !== false || value.includes(option.id));
   const selected = available.filter((option) => value.includes(option.id));
@@ -994,6 +1066,7 @@ function ReferenceMultiSelect({
     : value.length === 0 ? "Choisir"
     : value.length === selected.length ? selected.map((option) => option.libelle).join(", ")
     : `${value.length} sélectionné(s)`;
+  const displayLabel = selectedCountLabel && value.length > 1 ? `${value.length} ${selectedCountLabel}` : label;
 
   function toggle(optionId: string) {
     const next = new Set(value);
@@ -1009,7 +1082,7 @@ function ReferenceMultiSelect({
     <Popover>
       <PopoverTrigger asChild>
         <Button type="button" variant="outline" title={label} className="h-9 w-full min-w-0 justify-between px-3 font-normal">
-          <span className={cn("truncate", value.length === 0 && !allChoice?.selected && "text-muted-foreground")}>{label}</span>
+          <span className={cn("truncate", value.length === 0 && !allChoice?.selected && "text-muted-foreground")}>{displayLabel}</span>
           <ChevronsUpDown className="size-4 shrink-0 opacity-50" />
         </Button>
       </PopoverTrigger>

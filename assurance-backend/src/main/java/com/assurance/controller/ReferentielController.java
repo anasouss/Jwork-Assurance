@@ -54,6 +54,7 @@ import com.assurance.entity.ProduitAssistance;
 import com.assurance.entity.SousClasse;
 import com.assurance.entity.TarifProduitAssistance;
 import com.assurance.entity.TarifUsage;
+import com.assurance.entity.TarifUsageCompagnie;
 import com.assurance.entity.Usage;
 import com.assurance.enums.ModeTarificationGarantie;
 import com.assurance.enums.CritereSelectionTarif;
@@ -89,6 +90,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.math.BigDecimal;
 import java.text.Normalizer;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -958,18 +960,25 @@ public class ReferentielController {
     @GetMapping("/tarifs-usage")
     @Transactional(readOnly = true)
     public ResponseEntity<ApiResponse<List<Map<String, Object>>>> tarifsUsage(
-            @RequestParam(required = false) Long usageId
+            @RequestParam(required = false) Long usageId,
+            @RequestParam(required = false) Long compagnieAssuranceId,
+            @RequestParam(required = false)
+            @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE)
+            LocalDate dateReference
     ) {
         List<TarifUsage> tarifs = usageId == null
                 ? tarifUsageRepository.findAll()
                 : tarifUsageRepository.findByUsage_IdAndActifTrue(usageId);
-        Map<Long, BigDecimal> effectivePremiums = tarifUsageAjustementService.resolvePrimeNettes(tarifs, LocalDate.now());
+        LocalDate date = dateReference == null ? LocalDate.now() : dateReference;
+        Map<Long, BigDecimal> effectivePremiums = tarifUsageAjustementService.resolvePrimeNettes(tarifs, date, compagnieAssuranceId);
         return ResponseEntity.ok(ApiResponse.success(tarifs.stream()
                 .filter(tarif -> Boolean.TRUE.equals(tarif.getActif()))
+                .filter(tarif -> compagnieAssuranceId == null || effectivePremiums.get(tarif.getId()) != null)
                 .sorted(Comparator
                         .comparing((TarifUsage tarif) -> tarif.getUsage() != null ? tarif.getUsage().getCode() : "")
                         .thenComparing(TarifUsage::getPuissanceFiscaleMin, Comparator.nullsLast(Comparator.naturalOrder())))
-                .map(tarif -> toTarifUsageResponse(tarif, effectivePremiums.get(tarif.getId())))
+                .map(tarif -> toTarifUsageResponse(tarif, effectivePremiums.get(tarif.getId()),
+                        tarif.tarifPour(compagnieAssuranceId, date)))
                 .toList()));
     }
 
@@ -981,7 +990,7 @@ public class ReferentielController {
 
     private ResponseEntity<ApiResponse<Map<String, Object>>> createTarifUsageRecord(UpsertTarifUsageRequest request) {
         TarifUsage tarif = new TarifUsage();
-        applyTarifUsageRequest(tarif, request);
+        applyTarifUsageRequest(tarif, request, lockUsageForTariff(request.getUsageId()));
         tarif = tarifUsageRepository.save(tarif);
         catalogueActivity.record(ReferenceCatalogueActivity.command(null, ReferenceCatalogueActivity.state(tarif),
                 ActivityAction.CREATED, "Tarif d'usage cree", "USAGE_RATE_CREATE"));
@@ -998,14 +1007,15 @@ public class ReferentielController {
     }
 
     private ResponseEntity<ApiResponse<Map<String, Object>>> updateTarifUsageRecord(Long id, UpsertTarifUsageRequest request) {
-        TarifUsage tarif = tarifUsageRepository.findById(id)
+        Usage usage = lockUsageForTariff(request.getUsageId());
+        TarifUsage tarif = tarifUsageRepository.findForUpdate(id)
                 .orElseThrow(() -> new ResourceNotFoundException("TarifUsage", id));
         var before = ReferenceCatalogueActivity.state(tarif);
         if (tarifUsageAjustementService.hasHistory(id)
                 && amountsDiffer(tarif.getPrimeNette(), request.getPrimeNette())) {
             throw new BadRequestException("Le tarif initial ne peut plus etre modifie apres un ajustement");
         }
-        applyTarifUsageRequest(tarif, request);
+        applyTarifUsageRequest(tarif, request, usage);
         tarif = tarifUsageRepository.save(tarif);
         catalogueActivity.record(ReferenceCatalogueActivity.command(before, ReferenceCatalogueActivity.state(tarif),
                 ActivityAction.UPDATED, "Tarif d'usage modifie", "USAGE_RATE_UPDATE"));
@@ -2305,9 +2315,12 @@ public class ReferentielController {
                 .map();
     }
 
-    private void applyTarifUsageRequest(TarifUsage tarif, UpsertTarifUsageRequest request) {
-        Usage usage = usageRepository.findById(request.getUsageId())
-                .orElseThrow(() -> new ResourceNotFoundException("Usage", request.getUsageId()));
+    private Usage lockUsageForTariff(Long usageId) {
+        return usageRepository.findForTariffUpdate(usageId)
+                .orElseThrow(() -> new ResourceNotFoundException("Usage", usageId));
+    }
+
+    private void applyTarifUsageRequest(TarifUsage tarif, UpsertTarifUsageRequest request, Usage usage) {
         CategorieTransport categorieTransport = request.getCategorieTransportId() == null ? null :
                 categorieTransportRepository.findById(request.getCategorieTransportId())
                         .orElseThrow(() -> new ResourceNotFoundException("CategorieTransport", request.getCategorieTransportId()));
@@ -2325,10 +2338,16 @@ public class ReferentielController {
         if (!Boolean.TRUE.equals(usage.getByCarburant())) {
             carburants = Set.of();
         }
+        BigDecimal pfMin = Boolean.TRUE.equals(usage.getByPuissanceFiscale()) ? request.getPuissanceFiscaleMin() : null;
+        BigDecimal pfMax = Boolean.TRUE.equals(usage.getByPuissanceFiscale()) ? request.getPuissanceFiscaleMax() : null;
+        boolean active = !Boolean.FALSE.equals(request.getActif());
+        if (active) {
+            validateUniqueUsageTariff(tarif, request, usage, categorieTransport, sousClasse, carburants, pfMin, pfMax);
+        }
         tarif.setUsage(usage);
         tarif.setCategorieTransport(categorieTransport);
-        tarif.setPuissanceFiscaleMin(Boolean.TRUE.equals(usage.getByPuissanceFiscale()) ? request.getPuissanceFiscaleMin() : null);
-        tarif.setPuissanceFiscaleMax(Boolean.TRUE.equals(usage.getByPuissanceFiscale()) ? request.getPuissanceFiscaleMax() : null);
+        tarif.setPuissanceFiscaleMin(pfMin);
+        tarif.setPuissanceFiscaleMax(pfMax);
         tarif.setNombrePlacesMin(request.getNombrePlacesMin());
         tarif.setNombrePlacesMax(request.getNombrePlacesMax());
         tarif.setPtcMin(request.getPtcMin());
@@ -2337,15 +2356,84 @@ public class ReferentielController {
         tarif.getCarburants().clear();
         tarif.getCarburants().addAll(carburants);
         tarif.setPrimeNette(request.getPrimeNette());
-        tarif.setPrimeParPlace(request.getPrimeParPlace());
-        tarif.setActif(request.getActif() == null ? true : request.getActif());
+        tarif.setPrimeParPlace(request.getPrimeNette() == null ? null : request.getPrimeParPlace());
+        applyCompanyUsageRates(tarif, request.getTarifsCompagnies());
+        if (tarif.getPrimeNette() == null && tarif.getTarifsCompagnies().isEmpty()) {
+            throw new BadRequestException("Saisissez un tarif pour toutes les compagnies ou pour une compagnie.");
+        }
+        tarif.setActif(active);
+    }
+
+    private void validateUniqueUsageTariff(TarifUsage tarif, UpsertTarifUsageRequest request, Usage usage,
+            CategorieTransport category, SousClasse subclass, Set<Carburant> fuels, BigDecimal pfMin, BigDecimal pfMax) {
+        var fuelIds = fuels.stream().map(Carburant::getId).collect(java.util.stream.Collectors.toSet());
+        boolean duplicate = tarifUsageRepository.findByUsage_IdAndActifTrue(usage.getId()).stream()
+                .filter(other -> !Objects.equals(other.getId(), tarif.getId()))
+                .anyMatch(other ->
+                        Objects.equals(other.getCategorieTransport() == null ? null : other.getCategorieTransport().getId(),
+                                category == null ? null : category.getId())
+                        && Objects.equals(other.getSousClasse() == null ? null : other.getSousClasse().getId(),
+                                subclass == null ? null : subclass.getId())
+                        && other.getCarburants().stream().map(Carburant::getId)
+                                .collect(java.util.stream.Collectors.toSet()).equals(fuelIds)
+                        && !amountsDiffer(other.getPuissanceFiscaleMin(), pfMin)
+                        && !amountsDiffer(other.getPuissanceFiscaleMax(), pfMax)
+                        && !amountsDiffer(other.getNombrePlacesMin(), request.getNombrePlacesMin())
+                        && !amountsDiffer(other.getNombrePlacesMax(), request.getNombrePlacesMax())
+                        && !amountsDiffer(other.getPtcMin(), request.getPtcMin())
+                        && !amountsDiffer(other.getPtcMax(), request.getPtcMax()));
+        if (duplicate) {
+            throw new BadRequestException("Un tarif actif existe déjà pour ces critères. Modifiez ses tarifs par compagnie.");
+        }
+    }
+
+    private void applyCompanyUsageRates(TarifUsage tarif, List<UpsertTarifUsageRequest.TarifCompagnie> rates) {
+        if (rates == null) {
+            return;
+        }
+        record Key(Long compagnieId, LocalDate debut) {}
+        Map<Key, TarifUsageCompagnie> existing = new LinkedHashMap<>();
+        tarif.getTarifsCompagnies().forEach(row -> existing.put(new Key(row.getCompagnie().getId(), row.getDateDebut()), row));
+        Map<Long, List<UpsertTarifUsageRequest.TarifCompagnie>> periods = new LinkedHashMap<>();
+        for (var rate : rates) {
+            if (rate.dateFin() != null && rate.dateFin().isBefore(rate.dateDebut())) {
+                throw new BadRequestException("La fin du tarif compagnie doit suivre son début.");
+            }
+            for (Long companyId : rate.compagnieIds()) {
+                var companyRates = periods.computeIfAbsent(companyId, ignored -> new ArrayList<>());
+                if (companyRates.stream().anyMatch(previous ->
+                        (rate.dateFin() == null || !previous.dateDebut().isAfter(rate.dateFin()))
+                        && (previous.dateFin() == null || !rate.dateDebut().isAfter(previous.dateFin())))) {
+                    throw new BadRequestException("Deux tarifs se chevauchent pour la même compagnie.");
+                }
+                companyRates.add(rate);
+            }
+        }
+        for (var entry : periods.entrySet()) {
+            var company = compagnieAssuranceRepository.findById(entry.getKey())
+                    .orElseThrow(() -> new ResourceNotFoundException("CompagnieAssurance", entry.getKey()));
+            for (var rate : entry.getValue()) {
+                var row = existing.remove(new Key(company.getId(), rate.dateDebut()));
+                if (row == null) {
+                    row = new TarifUsageCompagnie();
+                    row.setTarifUsage(tarif);
+                    row.setCompagnie(company);
+                    row.setDateDebut(rate.dateDebut());
+                    tarif.getTarifsCompagnies().add(row);
+                }
+                row.setDateFin(rate.dateFin());
+                row.setPrimeNette(rate.primeNette());
+                row.setPrimeParPlace(rate.primeParPlace());
+            }
+        }
+        tarif.getTarifsCompagnies().removeAll(existing.values());
     }
 
     private Map<String, Object> toTarifUsageResponse(TarifUsage tarif) {
-        return toTarifUsageResponse(tarif, tarif.getPrimeNette());
+        return toTarifUsageResponse(tarif, tarif.getPrimeNette(), null);
     }
 
-    private Map<String, Object> toTarifUsageResponse(TarifUsage tarif, BigDecimal effectivePrimeNette) {
+    private Map<String, Object> toTarifUsageResponse(TarifUsage tarif, BigDecimal effectivePrimeNette, TarifUsageCompagnie scopedRate) {
         Usage usage = tarif.getUsage();
         CategorieTransport categorieTransport = tarif.getCategorieTransport();
         List<Carburant> carburants = tarif.getCarburants().stream()
@@ -2382,6 +2470,20 @@ public class ReferentielController {
                 .putValue("primeNetteInitiale", tarif.getPrimeNette())
                 .putValue("primeNette", effectivePrimeNette)
                 .putValue("primeParPlace", tarif.getPrimeParPlace())
+                .putValue("primeNetteRetenue", scopedRate == null ? tarif.getPrimeNette() : scopedRate.getPrimeNette())
+                .putValue("primeParPlaceRetenue", scopedRate == null ? tarif.getPrimeParPlace() : scopedRate.getPrimeParPlace())
+                .putValue("tarifCompagnieApplique", scopedRate != null)
+                .putValue("tarifsCompagnies", tarif.getTarifsCompagnies().stream()
+                        .sorted(Comparator.comparing(TarifUsageCompagnie::getDateDebut)
+                                .thenComparing(row -> row.getCompagnie().getId()))
+                        .map(row -> option(row.getId(), null, row.getCompagnie().getNom())
+                                .putValue("compagnieAssuranceId", row.getCompagnie().getId())
+                                .putValue("compagnieAssuranceNom", row.getCompagnie().getNom())
+                                .putValue("dateDebut", row.getDateDebut())
+                                .putValue("dateFin", row.getDateFin())
+                                .putValue("primeNette", row.getPrimeNette())
+                                .putValue("primeParPlace", row.getPrimeParPlace())
+                                .map()).toList())
                 .putValue("actif", tarif.getActif())
                 .map();
     }

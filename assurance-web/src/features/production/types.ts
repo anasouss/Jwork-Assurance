@@ -12,6 +12,7 @@ export type ReferenceOption = {
   actif?: boolean | null;
   compagnieAssuranceId?: string | null;
   compagnieAssuranceLibelle?: string | null;
+  tarifsCompagnies?: TarifUsageCompagnie[];
   critereSelectionTarif?: "TAUX_PRIME" | "TAUX_FRANCHISE" | null;
   champMoteur?: "CYLINDREE" | "PUISSANCE_FISCALE" | null;
   conducteurPermisRequis?: boolean | null;
@@ -1400,6 +1401,23 @@ export type UpsertGroupeExclusionGarantieRequest = {
   actif?: boolean;
 };
 
+export type TarifUsageCompagnie = {
+  compagnieAssuranceId: string;
+  compagnieAssuranceNom: string;
+  dateDebut: string;
+  dateFin?: string | null;
+  primeNette: number;
+  primeParPlace?: number | null;
+};
+
+export type UpsertTarifUsageCompagnie = {
+  compagnieIds: string[];
+  dateDebut: string;
+  dateFin?: string;
+  primeNette?: number;
+  primeParPlace?: number;
+};
+
 export type UpsertTarifUsageRequest = {
   usageId: string;
   categorieTransportId?: string;
@@ -1413,6 +1431,7 @@ export type UpsertTarifUsageRequest = {
   carburantIds?: string[];
   primeNette?: number;
   primeParPlace?: number;
+  tarifsCompagnies?: UpsertTarifUsageCompagnie[];
   actif?: boolean;
 };
 
@@ -1450,6 +1469,7 @@ export type UpsertGarantieRequest = {
 export type BulkUpdateTarifUsageRequest = {
   tarifIds?: string[];
   usageIds?: string[];
+  compagnieIds?: string[];
   typeOperation: "AJUSTEMENT" | "REINITIALISATION";
   typeCalcul?: "POURCENTAGE" | "MONTANT_FIXE";
   sens?: "HAUSSE" | "BAISSE";
@@ -1461,6 +1481,8 @@ export type BulkUpdateTarifUsageRequest = {
 
 export type TarifUsageAdjustment = {
   id: string;
+  compagnieAssuranceId?: string | null;
+  compagnieAssuranceNom?: string | null;
   typeOperation: "AJUSTEMENT" | "REINITIALISATION";
   typeCalcul?: "POURCENTAGE" | "MONTANT_FIXE" | null;
   sens?: "HAUSSE" | "BAISSE" | null;
@@ -1476,8 +1498,8 @@ export type TarifUsageAdjustment = {
     tarifUsageId: string;
     usageCode?: string | null;
     description?: string | null;
-    primeNetteInitiale: number;
-    primeNetteAppliquee: number;
+    primeNetteInitiale: number | null;
+    primeNetteAppliquee: number | null;
   }>;
 };
 

@@ -4,12 +4,15 @@ import com.assurance.activity.BusinessActivityRecorder;
 import com.assurance.activity.ActivityCommand;
 import com.assurance.dto.request.BulkUpdateTarifUsageRequest;
 import com.assurance.entity.AjustementTarifUsage;
+import com.assurance.entity.CompagnieAssurance;
 import com.assurance.entity.LigneAjustementTarifUsage;
 import com.assurance.entity.TarifUsage;
+import com.assurance.entity.TarifUsageCompagnie;
 import com.assurance.enums.SensAjustementTarifUsage;
 import com.assurance.enums.TypeCalculAjustementTarifUsage;
 import com.assurance.enums.TypeOperationTarifUsage;
 import com.assurance.repository.AjustementTarifUsageRepository;
+import com.assurance.repository.CompagnieAssuranceRepository;
 import com.assurance.repository.LigneAjustementTarifUsageRepository;
 import com.assurance.repository.TarifUsageRepository;
 import com.assurance.repository.UtilisateurRepository;
@@ -48,6 +51,9 @@ class TarifUsageAjustementServiceTest {
     @Mock
     private BusinessActivityRecorder activityRecorder;
 
+    @Mock
+    private CompagnieAssuranceRepository compagnieRepository;
+
     @InjectMocks
     private TarifUsageAjustementService service;
 
@@ -74,7 +80,7 @@ class TarifUsageAjustementServiceTest {
         assertThat(events.getAllValues()).allSatisfy(event -> {
             assertThat(event.agenceId()).isNull();
             assertThat(event.changes()).anySatisfy(change -> {
-                assertThat(change.label()).isEqualTo("Debut d'application");
+                assertThat(change.label()).isEqualTo("Début d'application");
                 assertThat(change.afterValue()).isEqualTo("14/09/2026");
             });
             assertThat(event.changes()).noneMatch(change -> change.beforeValue() != null);
@@ -101,6 +107,62 @@ class TarifUsageAjustementServiceTest {
         assertThat(line.getPrimeNetteInitiale()).isEqualByComparingTo("1872.10");
         assertThat(line.getPrimeNetteAppliquee()).isEqualByComparingTo("1872.10");
         assertThat(tarif.getPrimeNette()).isEqualByComparingTo("1872.10");
+    }
+
+    @Test
+    void companyBaseAppliesOnlyToThatCompanyDuringItsPeriod() {
+        TarifUsage tarif = tariff("100");
+        CompagnieAssurance company = company(7L);
+        LocalDate start = LocalDate.of(2027, 1, 1);
+        LocalDate end = start.plusMonths(1);
+        attachRate(tarif, company, start, end, "125");
+
+        assertThat(service.resolvePrimeNettes(List.of(tarif), start, 7L).get(1L)).isEqualByComparingTo("125");
+        assertThat(service.resolvePrimeNettes(List.of(tarif), end, 7L).get(1L)).isEqualByComparingTo("125");
+        assertThat(service.resolvePrimeNettes(List.of(tarif), end.plusDays(1), 7L).get(1L)).isEqualByComparingTo("100");
+        assertThat(service.resolvePrimeNettes(List.of(tarif), start, 8L).get(1L)).isEqualByComparingTo("100");
+        tarif.setPrimeNette(null);
+        assertThat(service.resolvePrimeNettes(List.of(tarif), start, 8L).get(1L)).isNull();
+    }
+
+    @Test
+    void multiCompanyFixedAdjustmentUsesEachCompanyBase() {
+        TarifUsage tarif = tariff("100");
+        CompagnieAssurance first = company(7L);
+        CompagnieAssurance second = company(8L);
+        var request = adjustment("15");
+        request.setTypeCalcul(TypeCalculAjustementTarifUsage.MONTANT_FIXE);
+        request.setCompagnieIds(List.of(7L, 8L));
+        attachRate(tarif, first, request.getDateDebut(), null, "125");
+        when(tarifUsageRepository.findAll()).thenReturn(List.of(tarif));
+        when(compagnieRepository.findAllById(any())).thenReturn(List.of(first, second));
+        when(ajustementRepository.save(any(AjustementTarifUsage.class))).thenAnswer(invocation -> {
+            AjustementTarifUsage saved = invocation.getArgument(0);
+            saved.setId(saved.getCompagnie().getId());
+            return saved;
+        });
+        var lines = lineCaptor();
+
+        assertThat(service.apply(request).getNombreTarifs()).isEqualTo(1);
+        assertThat(lines.getAllValues().get(0).get(0).getPrimeNetteAppliquee()).isEqualByComparingTo("140");
+        assertThat(lines.getAllValues().get(1).get(0).getPrimeNetteAppliquee()).isEqualByComparingTo("115");
+    }
+
+    private CompagnieAssurance company(Long id) {
+        CompagnieAssurance company = new CompagnieAssurance();
+        company.setId(id);
+        company.setNom("Compagnie " + id);
+        return company;
+    }
+
+    private void attachRate(TarifUsage tarif, CompagnieAssurance company, LocalDate start, LocalDate end, String amount) {
+        TarifUsageCompagnie rate = new TarifUsageCompagnie();
+        rate.setTarifUsage(tarif);
+        rate.setCompagnie(company);
+        rate.setDateDebut(start);
+        rate.setDateFin(end);
+        rate.setPrimeNette(new BigDecimal(amount));
+        tarif.getTarifsCompagnies().add(rate);
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})

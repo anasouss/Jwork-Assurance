@@ -220,14 +220,33 @@ export const tarifUsageSchema = z.object({
   ptcMax: z.number().optional(),
   sousClasseId: z.string().optional(),
   carburantIds: z.array(z.string()).optional(),
-  primeNette: z.number().optional(),
-  primeParPlace: z.number().optional(),
+  primeNette: z.number().nonnegative().optional(),
+  primeParPlace: z.number().nonnegative().optional(),
+  tarifsCompagnies: z.array(z.object({
+    compagnieIds: z.array(z.string()).min(1, "Sélectionnez au moins une compagnie"),
+    dateDebut: z.string().min(1, "Date de début obligatoire"),
+    dateFin: z.string().optional(),
+    primeNette: z.number().nonnegative().optional(),
+    primeParPlace: z.number().nonnegative().optional(),
+  }).superRefine((rate, context) => {
+    if (rate.primeNette == null) {
+      context.addIssue({ code: "custom", path: ["primeNette"], message: "Prime nette compagnie obligatoire" });
+    }
+    if (rate.dateFin && rate.dateFin < rate.dateDebut) {
+      context.addIssue({ code: "custom", path: ["dateFin"], message: "La date de fin doit suivre la date de début" });
+    }
+  })).optional(),
   actif: z.boolean().optional(),
+}).superRefine((tarif, context) => {
+  if (tarif.primeNette == null && !tarif.tarifsCompagnies?.length) {
+    context.addIssue({ code: "custom", message: "Saisissez un tarif pour toutes les compagnies ou pour une compagnie" });
+  }
 });
 
 export const bulkTarifUsageSchema = z.object({
   tarifIds: z.array(z.string()).optional(),
   usageIds: z.array(z.string()).optional(),
+  compagnieIds: z.array(z.string()).optional(),
   typeOperation: z.enum(["AJUSTEMENT", "REINITIALISATION"]),
   typeCalcul: z.enum(["POURCENTAGE", "MONTANT_FIXE"]).optional(),
   sens: z.enum(["HAUSSE", "BAISSE"]).optional(),

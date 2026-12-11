@@ -15,6 +15,7 @@ public final class TariffAdjustmentActivity {
     public static ActivityCommand command(AjustementTarifUsage batch, List<LigneAjustementTarifUsage> lines) {
         boolean reset = batch.getTypeOperation() == TypeOperationTarifUsage.REINITIALISATION;
         ActivityValues values = new ActivityValues().put("Opération", reset ? "Réinitialisation" : "Ajustement")
+                .put("Compagnie", batch.getCompagnie() == null ? "Toutes les compagnies" : batch.getCompagnie().getNom())
                 .put("Début d'application", batch.getDateDebut()).put("Fin d'application", batch.getDateFin())
                 .put("Mode de calcul", batch.getTypeCalcul() == null ? null : switch (batch.getTypeCalcul()) {
                     case POURCENTAGE -> "Pourcentage";

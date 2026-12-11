@@ -1980,13 +1980,17 @@ public class ContratService {
             if (!cylindreeRequise && !hasText(input.getPuissanceFiscale())) {
                 throw new BadRequestException("Puissance fiscale obligatoire pour cette sous-classe");
             }
+            Long companyId = contrat.getCompagnieAssurance() == null ? null : contrat.getCompagnieAssurance().getId();
+            LocalDate tariffDate = input.getDateEffet() != null ? input.getDateEffet()
+                    : contrat.getDateEffet() == null ? LocalDate.now() : contrat.getDateEffet();
             boolean sousClasseTarifee = tarifUsageRepository
                         .findByUsage_IdAndActifTrue(usage.getId())
                         .stream()
-                        .anyMatch(tarif -> tarif.getSousClasse() != null
+                        .anyMatch(tarif -> (companyId == null || tarif.hasRateFor(companyId, tariffDate))
+                                && tarif.getSousClasse() != null
                                 && input.getSousClasse().equalsIgnoreCase(tarif.getSousClasse().getCode()));
             if (!sousClasseTarifee) {
-                throw new BadRequestException("Sous-classe non tarifee pour cet usage");
+                throw new BadRequestException("Sous-classe non tarifée pour cet usage, cette compagnie et cette date.");
             }
         }
         if (Boolean.TRUE.equals(usage.getByPtc()) && !hasText(input.getPtc())) {

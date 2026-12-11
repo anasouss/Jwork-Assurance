@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/lib/toast";
 import { Check, ChevronDown, ChevronRight, ChevronsUpDown, Edit, History, Percent, Plus, RotateCcw, Trash2 } from "lucide-react";
@@ -26,11 +26,21 @@ import { MoneyInput } from "../components/MoneyInput";
 import { toDateOnly } from "../date";
 import { cn } from "@/lib/utils";
 import { money, numberValue, range, text, toNumber } from "../utils/format";
-import type { BulkUpdateTarifUsageRequest, ReferenceOption, TarifUsageAdjustment, UpsertTarifUsageRequest } from "../types";
+import type { BulkUpdateTarifUsageRequest, ReferenceOption, TarifUsageAdjustment, UpsertTarifUsageCompagnie, UpsertTarifUsageRequest } from "../types";
 
 export default function TarifUsageSettingsPage() {
   const queryClient = useQueryClient();
-  const tarifs = useReference("tarifs-usage");
+  const [filterCompanyId, setFilterCompanyId] = useState("");
+  const [referenceDate, setReferenceDate] = useState(() => toDateOnly(new Date())!);
+  const [expandedTarifId, setExpandedTarifId] = useState<string>();
+  const tarifs = useQuery({
+    queryKey: ["referentiel", "tarifs-usage", "catalogue", filterCompanyId, referenceDate],
+    queryFn: () => referenceApi.list("tarifs-usage", {
+      compagnieAssuranceId: filterCompanyId || undefined,
+      dateReference: referenceDate || undefined,
+    }),
+  });
+  const compagnies = useReference("compagnies-assurance");
   const usages = useReference("usages");
   const categoriesTransport = useReference("categories-transport");
   const carburants = useReference("carburants");
@@ -146,13 +156,13 @@ export default function TarifUsageSettingsPage() {
       <div>
         <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-400">Paramètres production</p>
         <h1 className="text-xl font-semibold tracking-tight">Tarifs par usage</h1>
-        <p className="text-sm text-muted-foreground">Base de calcul RC par usage, alignée avec Skay params/tarifs-usage.</p>
       </div>
 
       <div className="flex flex-col gap-3 rounded-lg border bg-card p-4 md:flex-row md:items-center md:justify-between">
-        <Field label="Filtrer usage">
+        <div className="grid gap-3 sm:grid-cols-3">
+        <Field label="Usage">
           <Select value={filterUsageId || "all"} onValueChange={(value) => setFilterUsageId(value === "all" ? "" : value)}>
-            <SelectTrigger className="md:w-80">
+            <SelectTrigger>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -163,6 +173,17 @@ export default function TarifUsageSettingsPage() {
             </SelectContent>
           </Select>
         </Field>
+        <Field label="Compagnie">
+          <Select value={filterCompanyId || "all"} onValueChange={(value) => setFilterCompanyId(value === "all" ? "" : value)}>
+            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Toutes les compagnies</SelectItem>
+              {(compagnies.data ?? []).map((company) => <SelectItem key={company.id} value={company.id}>{company.libelle}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </Field>
+        <DateField label="Tarif au" value={referenceDate} onChange={setReferenceDate} />
+        </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => { setHistoryPage(0); setHistoryDialogOpen(true); }}>
             <History className="size-4" />
@@ -176,11 +197,17 @@ export default function TarifUsageSettingsPage() {
             <Plus className="size-4" />
             Ajouter tarif usage
           </PermissionButton>
-          <PermissionButton permission="tarif-usage:adjust" variant="outline" onClick={() => setResetDialogOpen(true)}>
+          <PermissionButton permission="tarif-usage:adjust" variant="outline" onClick={() => {
+            setResetPayload(current => ({ ...current, compagnieIds: filterCompanyId ? [filterCompanyId] : [] }));
+            setResetDialogOpen(true);
+          }}>
             <RotateCcw className="size-4" />
             Réinitialiser
           </PermissionButton>
-          <PermissionButton permission="tarif-usage:adjust" onClick={() => setBulkDialogOpen(true)}>
+          <PermissionButton permission="tarif-usage:adjust" onClick={() => {
+            setBulkPayload(current => ({ ...current, compagnieIds: filterCompanyId ? [filterCompanyId] : [] }));
+            setBulkDialogOpen(true);
+          }}>
             Ajuster les tarifs
           </PermissionButton>
         </div>
@@ -251,7 +278,7 @@ export default function TarifUsageSettingsPage() {
       </Dialog>
 
       <Dialog open={tarifDialogOpen} onOpenChange={(open) => { setTarifDialogOpen(open); if (!open) setEditing(null); }}>
-        <DialogContent className="sm:max-w-5xl">
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-5xl">
           <DialogHeader>
             <DialogTitle>{editing ? "Modifier tarif usage" : "Ajouter tarif usage"}</DialogTitle>
             <DialogDescription>Les champs visibles dépendent du paramétrage de l'usage sélectionné.</DialogDescription>
@@ -346,9 +373,13 @@ export default function TarifUsageSettingsPage() {
                 </Select>
               </Field>
             ) : null}
-            <MoneyField label="Prime nette" required value={payload.primeNette} onChange={(value) => update({ primeNette: value })} />
-            <MoneyField label="Prime par place" value={payload.primeParPlace} onChange={(value) => update({ primeParPlace: value })} />
+            <MoneyField label="Prime nette (toutes les compagnies)" value={payload.primeNette} onChange={(value) => update({ primeNette: value })} />
+            <MoneyField label="Prime par place (toutes les compagnies)" value={payload.primeParPlace} onChange={(value) => update({ primeParPlace: value })} />
             <Flag label="Actif" checked={payload.actif} onChange={(value) => update({ actif: value })} />
+          </div>
+          <CompanyRatesEditor rates={payload.tarifsCompagnies ?? []} companies={compagnies.data ?? []}
+            onChange={(tarifsCompagnies) => update({ tarifsCompagnies })} />
+          <DialogFooter>
             <div className="flex items-end gap-2">
               <PermissionButton permission={editing ? "tarif-usage:update" : "tarif-usage:create"}
                 disabled={save.isPending}
@@ -365,7 +396,7 @@ export default function TarifUsageSettingsPage() {
               </PermissionButton>
               <Button variant="outline" onClick={() => setTarifDialogOpen(false)}>Annuler</Button>
             </div>
-          </div>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 
@@ -374,7 +405,7 @@ export default function TarifUsageSettingsPage() {
           <DialogHeader>
             <DialogTitle>Ajuster les tarifs</DialogTitle>
             <DialogDescription>
-              Le calcul part toujours du tarif initial. Une opération plus récente prévaut lorsque les périodes se chevauchent.
+              Le calcul part du tarif de la compagnie. Un ajustement propre à la compagnie prévaut sur un ajustement commun.
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 lg:grid-cols-3">
@@ -410,6 +441,10 @@ export default function TarifUsageSettingsPage() {
             />
             <DateField label="Date de début" value={bulkPayload.dateDebut} onChange={(dateDebut) => setBulkPayload((current) => ({ ...current, dateDebut }))} required />
             <DateField label="Date de fin" value={bulkPayload.dateFin} minDate={isoDate(bulkPayload.dateDebut)} onChange={(dateFin) => setBulkPayload((current) => ({ ...current, dateFin }))} />
+            <Field label="Compagnies">
+              <CompanySelect companies={compagnies.data ?? []} value={bulkPayload.compagnieIds ?? []}
+                onChange={(compagnieIds) => setBulkPayload(current => ({ ...current, compagnieIds }))} allByDefault />
+            </Field>
             <div className="lg:col-span-3">
               <Field label="Motif">
                 <Textarea value={bulkPayload.motif ?? ""} maxLength={500} onChange={(event) => setBulkPayload((current) => ({ ...current, motif: event.target.value }))} />
@@ -434,12 +469,18 @@ export default function TarifUsageSettingsPage() {
           <DialogHeader>
             <DialogTitle>Réinitialiser les tarifs</DialogTitle>
             <DialogDescription>
-              Les tarifs visés reprendront leur valeur initiale pendant la période indiquée. L'historique restera conservé.
+              La réinitialisation rétablit le tarif initial pour la période choisie. « Toutes les compagnies » ne remplace pas les ajustements propres à une compagnie.
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 sm:grid-cols-2">
             <DateField label="Date de début" value={resetPayload.dateDebut} onChange={(dateDebut) => setResetPayload((current) => ({ ...current, dateDebut }))} required />
             <DateField label="Date de fin" value={resetPayload.dateFin} minDate={isoDate(resetPayload.dateDebut)} onChange={(dateFin) => setResetPayload((current) => ({ ...current, dateFin }))} />
+            <div className="sm:col-span-2">
+              <Field label="Compagnies">
+                <CompanySelect companies={compagnies.data ?? []} value={resetPayload.compagnieIds ?? []}
+                  onChange={(compagnieIds) => setResetPayload(current => ({ ...current, compagnieIds }))} allByDefault />
+              </Field>
+            </div>
             <div className="sm:col-span-2">
               <Field label="Motif">
                 <Textarea value={resetPayload.motif ?? ""} maxLength={500} onChange={(event) => setResetPayload((current) => ({ ...current, motif: event.target.value }))} />
@@ -497,6 +538,7 @@ export default function TarifUsageSettingsPage() {
                   <TableHead>Places</TableHead>
                   <TableHead>PTC</TableHead>
                   <TableHead>Sous-classe</TableHead>
+                  <TableHead>Compagnies</TableHead>
                   <TableHead>Prime place</TableHead>
                   <TableHead className="text-right">Tarif initial</TableHead>
                   <TableHead className="text-right">Tarif applicable</TableHead>
@@ -506,10 +548,13 @@ export default function TarifUsageSettingsPage() {
               <TableBody>
                 {filteredTarifs.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={12} className="py-8 text-center text-muted-foreground">Aucun tarif usage.</TableCell>
+                    <TableCell colSpan={13} className="py-8 text-center text-muted-foreground">
+                      {tarifs.isError ? "Impossible de charger les tarifs." : tarifs.isPending ? "Chargement..." : "Aucun tarif usage."}
+                    </TableCell>
                   </TableRow>
                 ) : filteredTarifs.map((tarif) => (
-                  <TableRow key={tarif.id}>
+                  <Fragment key={tarif.id}>
+                  <TableRow>
                     <TableCell>
                       <Checkbox
                         checked={selectedIds.includes(tarif.id)}
@@ -527,11 +572,26 @@ export default function TarifUsageSettingsPage() {
                     <TableCell>{range(tarif.nombrePlacesMin, tarif.nombrePlacesMax)}</TableCell>
                     <TableCell>{range(tarif.ptcMin, tarif.ptcMax)}</TableCell>
                     <TableCell>{text(tarif.sousClasseCode ?? tarif.sousClasseLibelle)}</TableCell>
-                    <TableCell>{money(tarif.primeParPlace)}</TableCell>
-                    <TableCell className="text-right">{money(tarif.primeNetteInitiale)}</TableCell>
+                    <TableCell>
+                      <div className="flex flex-wrap items-center gap-1">
+                        {toNumber(tarif.primeNetteInitiale) !== undefined ? <span>Toutes les compagnies</span> : null}
+                        {tarif.tarifsCompagnies?.length ? (
+                          <Button type="button" variant="ghost" size="sm" aria-expanded={expandedTarifId === tarif.id}
+                            onClick={() => setExpandedTarifId(expandedTarifId === tarif.id ? undefined : tarif.id)}>
+                            {expandedTarifId === tarif.id ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
+                            {new Set(tarif.tarifsCompagnies.map((rate) => rate.compagnieAssuranceId)).size} compagnie(s)
+                          </Button>
+                        ) : null}
+                      </div>
+                    </TableCell>
+                    <TableCell>{money(tarif.primeParPlaceRetenue)}</TableCell>
+                    <TableCell className="text-right">
+                      {money(tarif.primeNetteRetenue)}
+                      {tarif.tarifCompagnieApplique ? <Badge variant="outline" className="ml-2">Compagnie</Badge> : null}
+                    </TableCell>
                     <TableCell className="text-right font-medium">
                       {money(tarif.primeNette)}
-                      {toNumber(tarif.primeNette) !== toNumber(tarif.primeNetteInitiale) ? (
+                      {toNumber(tarif.primeNette) !== toNumber(tarif.primeNetteRetenue) ? (
                         <Badge variant="secondary" className="ml-2">Ajusté</Badge>
                       ) : null}
                     </TableCell>
@@ -555,6 +615,35 @@ export default function TarifUsageSettingsPage() {
                       />
                     </TableCell>
                   </TableRow>
+                  {expandedTarifId === tarif.id && tarif.tarifsCompagnies?.length ? (
+                    <TableRow>
+                      <TableCell colSpan={13} className="whitespace-normal bg-muted/30 px-6 py-3">
+                        <Table>
+                          <TableHeader>
+                            <TableRow>
+                              <TableHead>Compagnie</TableHead>
+                              <TableHead>Début</TableHead>
+                              <TableHead>Fin</TableHead>
+                              <TableHead className="text-right">Tarif initial</TableHead>
+                              <TableHead className="text-right">Prime place</TableHead>
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody>
+                            {tarif.tarifsCompagnies.map(rate => (
+                              <TableRow key={`${rate.compagnieAssuranceId}-${rate.dateDebut}`}>
+                                <TableCell>{rate.compagnieAssuranceNom}</TableCell>
+                                <TableCell>{formatIsoDate(rate.dateDebut)}</TableCell>
+                                <TableCell>{rate.dateFin ? formatIsoDate(rate.dateFin) : "Sans fin"}</TableCell>
+                                <TableCell className="text-right">{money(rate.primeNette)}</TableCell>
+                                <TableCell className="text-right">{money(rate.primeParPlace)}</TableCell>
+                              </TableRow>
+                            ))}
+                          </TableBody>
+                        </Table>
+                      </TableCell>
+                    </TableRow>
+                  ) : null}
+                  </Fragment>
                 ))}
               </TableBody>
             </Table>
@@ -684,6 +773,7 @@ function TariffHistoryRows({ row, expanded, onToggle }: { row: TarifUsageAdjustm
           <Badge variant={row.typeOperation === "REINITIALISATION" ? "secondary" : "outline"}>
             {row.typeOperation === "REINITIALISATION" ? "Réinitialisation" : "Ajustement"}
           </Badge>
+          <div className="mt-1 text-xs text-muted-foreground">{row.compagnieAssuranceNom || "Toutes les compagnies"}</div>
         </TableCell>
         <TableCell className="whitespace-nowrap">{formatIsoDate(row.dateDebut)} au {row.dateFin ? formatIsoDate(row.dateFin) : "sans fin"}</TableCell>
         <TableCell>{value}</TableCell>
@@ -781,19 +871,84 @@ function useReference(path: string) {
   });
 }
 
-function FuelMultiSelect({
-  carburants,
-  value,
-  onChange,
-}: {
+function CompanyRatesEditor({ rates, companies, onChange }: {
+  rates: UpsertTarifUsageCompagnie[];
+  companies: ReferenceOption[];
+  onChange: (rates: UpsertTarifUsageCompagnie[]) => void;
+}) {
+  function updateRate(index: number, patch: Partial<UpsertTarifUsageCompagnie>) {
+    onChange(rates.map((rate, i) => i === index ? { ...rate, ...patch } : rate));
+  }
+
+  return (
+    <section className="space-y-3 border-t pt-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold">Tarifs par compagnie</h3>
+        <Button type="button" variant="outline" size="sm"
+          onClick={() => onChange([...rates, { compagnieIds: [], dateDebut: toDateOnly(new Date())! }])}>
+          <Plus className="size-4" /> Ajouter un tarif compagnie
+        </Button>
+      </div>
+      {rates.map((rate, index) => (
+        <div key={index} className="grid items-end gap-3 border-b pb-3 sm:grid-cols-2 lg:grid-cols-[2fr_repeat(4,minmax(0,1fr))_auto]">
+          <div className="min-w-0">
+            <Field label="Compagnies" required>
+              <CompanySelect companies={companies} value={rate.compagnieIds} onChange={(compagnieIds) => updateRate(index, { compagnieIds })} />
+            </Field>
+          </div>
+          <DateField label="Début" required value={rate.dateDebut} onChange={(dateDebut) => updateRate(index, { dateDebut })} />
+          <DateField label="Fin" value={rate.dateFin} minDate={isoDate(rate.dateDebut)} onChange={(dateFin) => updateRate(index, { dateFin })} />
+          <MoneyField label="Prime nette" required value={rate.primeNette} onChange={(primeNette) => updateRate(index, { primeNette })} />
+          <MoneyField label="Prime par place" value={rate.primeParPlace} onChange={(primeParPlace) => updateRate(index, { primeParPlace })} />
+          <Button type="button" variant="ghost" size="icon" aria-label="Retirer ce tarif compagnie" title="Retirer ce tarif compagnie"
+            onClick={() => onChange(rates.filter((_, i) => i !== index))}>
+            <Trash2 className="size-4" />
+          </Button>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function CompanySelect({ companies, value, onChange, allByDefault }: {
+  companies: ReferenceOption[];
+  value: string[];
+  onChange: (value: string[]) => void;
+  allByDefault?: boolean;
+}) {
+  return <ReferenceMultiSelect options={companies} value={value} onChange={onChange}
+    searchLabel="Rechercher une compagnie..." noResults="Aucune compagnie."
+    allLabel={allByDefault ? "Toutes les compagnies" : undefined} />;
+}
+
+function FuelMultiSelect({ carburants, value, onChange }: {
   carburants: ReferenceOption[];
   value: string[];
   onChange: (value: string[]) => void;
 }) {
-  const available = carburants.filter((carburant) => carburant.actif !== false || value.includes(carburant.id));
+  return <ReferenceMultiSelect options={carburants} value={value} onChange={onChange}
+    searchLabel="Rechercher un carburant..." noResults="Aucun carburant." />;
+}
+
+function ReferenceMultiSelect({
+  options,
+  value,
+  onChange,
+  searchLabel,
+  noResults,
+  allLabel,
+}: {
+  options: ReferenceOption[];
+  value: string[];
+  onChange: (value: string[]) => void;
+  searchLabel: string;
+  noResults: string;
+  allLabel?: string;
+}) {
+  const available = options.filter((option) => option.actif !== false || value.includes(option.id));
   const selected = available.filter((carburant) => value.includes(carburant.id));
   const label = selected.length === 0
-    ? "Choisir"
+    ? allLabel ?? "Choisir"
     : selected.length === 1
       ? selected[0].libelle
       : selected.map((carburant) => carburant.libelle).join(", ");
@@ -818,10 +973,14 @@ function FuelMultiSelect({
       </PopoverTrigger>
       <PopoverContent align="start" className="w-[var(--radix-popover-trigger-width)] p-0">
         <Command>
-          <CommandInput placeholder="Rechercher un carburant..." />
+          <CommandInput placeholder={searchLabel} />
           <CommandList className="max-h-64">
-            <CommandEmpty>Aucun carburant.</CommandEmpty>
+            <CommandEmpty>{noResults}</CommandEmpty>
             <CommandGroup>
+              {allLabel ? <CommandItem value={allLabel} onSelect={() => onChange([])}>
+                <Check className={cn("size-4", value.length === 0 ? "opacity-100" : "opacity-0")} />
+                {allLabel}
+              </CommandItem> : null}
               {available.map((carburant) => {
                 const checked = value.includes(carburant.id);
                 return (
@@ -872,6 +1031,17 @@ function emptyTarifUsage(): UpsertTarifUsageRequest {
 }
 
 function tarifPayload(tarif: ReferenceOption): UpsertTarifUsageRequest {
+  const grouped = new Map<string, UpsertTarifUsageCompagnie>();
+  for (const rate of tarif.tarifsCompagnies ?? []) {
+    const key = JSON.stringify([rate.dateDebut, rate.dateFin ?? null, rate.primeNette, rate.primeParPlace ?? null]);
+    let group = grouped.get(key);
+    if (!group) {
+      group = { compagnieIds: [], dateDebut: rate.dateDebut, dateFin: rate.dateFin ?? undefined,
+        primeNette: rate.primeNette, primeParPlace: rate.primeParPlace ?? undefined };
+      grouped.set(key, group);
+    }
+    group.compagnieIds.push(rate.compagnieAssuranceId);
+  }
   return {
     usageId: String(tarif.usageId ?? ""),
     categorieTransportId: String(tarif.categorieTransportId ?? ""),
@@ -883,8 +1053,9 @@ function tarifPayload(tarif: ReferenceOption): UpsertTarifUsageRequest {
     ptcMax: toNumber(tarif.ptcMax),
     sousClasseId: String(tarif.sousClasseId ?? ""),
     carburantIds: Array.isArray(tarif.carburantIds) ? tarif.carburantIds.map(String) : [],
-    primeNette: toNumber(tarif.primeNetteInitiale ?? tarif.primeNette),
+    primeNette: toNumber(tarif.primeNetteInitiale),
     primeParPlace: toNumber(tarif.primeParPlace),
+    tarifsCompagnies: Array.from(grouped.values()),
     actif: tarif.actif !== false,
   };
 }
@@ -895,6 +1066,8 @@ function cleanPayload(payload: UpsertTarifUsageRequest): UpsertTarifUsageRequest
     categorieTransportId: payload.categorieTransportId || undefined,
     carburantIds: payload.carburantIds?.length ? payload.carburantIds : undefined,
     sousClasseId: payload.sousClasseId || undefined,
+    primeParPlace: payload.primeNette === undefined ? undefined : payload.primeParPlace,
+    tarifsCompagnies: (payload.tarifsCompagnies ?? []).map((rate) => ({ ...rate, dateFin: rate.dateFin || undefined })),
   };
 }
 

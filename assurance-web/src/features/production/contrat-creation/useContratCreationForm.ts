@@ -108,7 +108,10 @@ export function useContratCreationForm(
     carrosseries: useReference("carrosseries"),
     categoriesTransport: useReference("categories-transport"),
     sousClasses: useReference("sous-classes"),
-    tarifsUsage: useReference("tarifs-usage"),
+    tarifsUsage: useReference("tarifs-usage", typeContrat === "FLOTTE" ? undefined : {
+      compagnieAssuranceId: compagnieAssuranceId || undefined,
+      dateReference: dateEffet,
+    }),
     garanties: useReference("garanties"),
     compagnies: useReference("compagnies-assurance"),
     conventions: useReference("conventions"),
@@ -1654,10 +1657,10 @@ export function useContratCreationForm(
 
 export type ContratCreationFormState = ReturnType<typeof useContratCreationForm>;
 
-function useReference(path: string) {
+function useReference(path: string, params?: Record<string, string | undefined>) {
   return useQuery<ReferenceOption[]>({
-    queryKey: ["referentiel", path],
-    queryFn: () => referenceApi.list(path),
+    queryKey: params ? ["referentiel", path, params] : ["referentiel", path],
+    queryFn: () => referenceApi.list(path, params),
     staleTime: 60_000,
   });
 }

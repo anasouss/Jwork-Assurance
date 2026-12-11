@@ -258,20 +258,20 @@ public class CalculGarantieService {
     }
 
     private BigDecimal calculerPrimeRcVehiculeBase(Contrat contrat, Vehicule vehicule, Garantie garantie) {
-        TarifUsage tarif = resolveTarifUsage(vehicule);
-        if (tarif == null || tarif.getPrimeNette() == null) {
+        Long companyId = compagnieId(contrat);
+        LocalDate date = resolveTarifReferenceDate(contrat, vehicule == null ? null : vehicule.getDateEffet());
+        TarifUsage tarif = resolveTarifUsage(vehicule, companyId, date);
+        if (tarif == null) {
             return null;
         }
-        BigDecimal prime = tarif.getPrimeNette();
+        var specific = tarif.tarifPour(companyId, date);
+        BigDecimal prime = specific == null ? tarif.getPrimeNette() : specific.getPrimeNette();
+        BigDecimal primeParPlace = specific == null ? tarif.getPrimeParPlace() : specific.getPrimeParPlace();
         BigDecimal nombrePlaces = parsePositiveDecimal(vehicule.getNombrePlaces());
-        if (tarif.getPrimeParPlace() != null && nombrePlaces != null) {
-            prime = prime.add(tarif.getPrimeParPlace().multiply(nombrePlaces));
+        if (primeParPlace != null && nombrePlaces != null) {
+            prime = prime.add(primeParPlace.multiply(nombrePlaces));
         }
-        prime = tarifUsageAjustementService.resolveMontantAjuste(
-                tarif,
-                resolveTarifReferenceDate(contrat, vehicule.getDateEffet()),
-                prime
-        );
+        prime = adjustRcTariff(tarif, date, prime, companyId);
         prime = prime.multiply(resolveProrata(contrat, vehicule, null, garantie));
         prime = prime.multiply(resolveCrm(vehicule.getCrm()));
         prime = prime.multiply(resolveCoefficientSahara(contrat));
@@ -291,14 +291,15 @@ public class CalculGarantieService {
                     .setScale(2, RoundingMode.HALF_UP);
         }
 
-        TarifUsage tarif = resolveTarifUsageRemorque(remorque);
-        if (tarif == null || tarif.getPrimeNette() == null) {
+        Long companyId = compagnieId(contrat);
+        LocalDate date = resolveTarifReferenceDate(contrat, remorque == null ? null : remorque.getDateEffet());
+        TarifUsage tarif = resolveTarifUsageRemorque(remorque, companyId, date);
+        if (tarif == null) {
             return null;
         }
-        BigDecimal primeNette = tarifUsageAjustementService.resolvePrimeNette(
-                tarif,
-                resolveTarifReferenceDate(contrat, remorque == null ? null : remorque.getDateEffet())
-        );
+        var specific = tarif.tarifPour(companyId, date);
+        BigDecimal primeNette = adjustRcTariff(tarif, date,
+                specific == null ? tarif.getPrimeNette() : specific.getPrimeNette(), companyId);
         if (primeNette == null) {
             return null;
         }
@@ -361,19 +362,29 @@ public class CalculGarantieService {
                 .orElse(null);
     }
 
-    private TarifUsage resolveTarifUsage(Vehicule vehicule) {
+    private Long compagnieId(Contrat contrat) {
+        return contrat == null || contrat.getCompagnieAssurance() == null ? null : contrat.getCompagnieAssurance().getId();
+    }
+
+    private BigDecimal adjustRcTariff(TarifUsage tarif, LocalDate date, BigDecimal initial, Long companyId) {
+        return companyId == null ? tarifUsageAjustementService.resolveMontantAjuste(tarif, date, initial)
+                : tarifUsageAjustementService.resolveMontantAjuste(tarif, date, initial, companyId);
+    }
+
+    private TarifUsage resolveTarifUsage(Vehicule vehicule, Long companyId, LocalDate date) {
         if (vehicule == null || vehicule.getUsage() == null) {
             return null;
         }
         List<TarifUsage> tarifs = tarifUsageRepository.findByUsage_IdAndActifTrue(vehicule.getUsage().getId());
-        Optional<TarifUsage> exact = tarifs.stream().filter(tarif -> matchesVehicule(tarif, vehicule)).findFirst();
+        Optional<TarifUsage> exact = tarifs.stream().filter(tarif -> tarif.hasRateFor(companyId, date))
+                .filter(tarif -> matchesVehicule(tarif, vehicule)).findFirst();
         if (exact.isPresent()) {
             return exact.get();
         }
         if (Boolean.TRUE.equals(vehicule.getUsage().getByCategorieTransport())) {
             return null;
         }
-        return tarifs.size() == 1 ? tarifs.get(0) : null;
+        return tarifs.size() == 1 && tarifs.get(0).hasRateFor(companyId, date) ? tarifs.get(0) : null;
     }
 
     private LocalDate resolveTarifReferenceDate(Contrat contrat, LocalDate itemDateEffet) {
@@ -386,16 +397,17 @@ public class CalculGarantieService {
         return LocalDate.now();
     }
 
-    private TarifUsage resolveTarifUsageRemorque(Remorque remorque) {
+    private TarifUsage resolveTarifUsageRemorque(Remorque remorque, Long companyId, LocalDate date) {
         if (remorque == null || remorque.getUsage() == null) {
             return null;
         }
         List<TarifUsage> tarifs = tarifUsageRepository.findByUsage_IdAndActifTrue(remorque.getUsage().getId());
-        Optional<TarifUsage> exact = tarifs.stream().filter(tarif -> matchesRemorque(tarif, remorque)).findFirst();
+        Optional<TarifUsage> exact = tarifs.stream().filter(tarif -> tarif.hasRateFor(companyId, date))
+                .filter(tarif -> matchesRemorque(tarif, remorque)).findFirst();
         if (exact.isPresent()) {
             return exact.get();
         }
-        return tarifs.size() == 1 ? tarifs.get(0) : null;
+        return tarifs.size() == 1 && tarifs.get(0).hasRateFor(companyId, date) ? tarifs.get(0) : null;
     }
 
     private boolean matchesVehicule(TarifUsage tarif, Vehicule vehicule) {

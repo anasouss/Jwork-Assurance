@@ -15,6 +15,8 @@ import java.util.List;
 @Builder
 public class AjustementTarifUsageResponse {
     private Long id;
+    private Long compagnieAssuranceId;
+    private String compagnieAssuranceNom;
     private TypeOperationTarifUsage typeOperation;
     private TypeCalculAjustementTarifUsage typeCalcul;
     private SensAjustementTarifUsage sens;

@@ -15,6 +15,7 @@ import java.util.List;
 public class BulkUpdateTarifUsageRequest {
     private List<Long> tarifIds;
     private List<Long> usageIds;
+    private List<@NotNull Long> compagnieIds;
 
     @NotNull
     private TypeOperationTarifUsage typeOperation;

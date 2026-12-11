@@ -8,6 +8,7 @@ import com.assurance.dto.response.PageMetadata;
 import com.assurance.dto.response.PagedResponse;
 import com.assurance.entity.AjustementTarifUsage;
 import com.assurance.entity.Carburant;
+import com.assurance.entity.CompagnieAssurance;
 import com.assurance.entity.LigneAjustementTarifUsage;
 import com.assurance.entity.TarifUsage;
 import com.assurance.enums.SensAjustementTarifUsage;
@@ -15,6 +16,7 @@ import com.assurance.enums.TypeCalculAjustementTarifUsage;
 import com.assurance.enums.TypeOperationTarifUsage;
 import com.assurance.exception.BadRequestException;
 import com.assurance.repository.AjustementTarifUsageRepository;
+import com.assurance.repository.CompagnieAssuranceRepository;
 import com.assurance.repository.LigneAjustementTarifUsageRepository;
 import com.assurance.repository.TarifUsageRepository;
 import com.assurance.repository.UtilisateurRepository;
@@ -45,6 +47,7 @@ public class TarifUsageAjustementService {
     private final LigneAjustementTarifUsageRepository ligneRepository;
     private final UtilisateurRepository utilisateurRepository;
     private final BusinessActivityRecorder activityRecorder;
+    private final CompagnieAssuranceRepository compagnieRepository;
 
     @Transactional
     public AjustementTarifUsageResponse apply(BulkUpdateTarifUsageRequest request) {
@@ -54,8 +57,40 @@ public class TarifUsageAjustementService {
             throw new BadRequestException("Aucun tarif actif ne correspond a la selection");
         }
 
+        Set<Long> companyIds = new java.util.LinkedHashSet<>(request.getCompagnieIds() == null
+                ? List.of() : request.getCompagnieIds());
+        if (companyIds.isEmpty()) {
+            return applyBatch(request, targets, null);
+        }
+        List<CompagnieAssurance> companies = compagnieRepository.findAllById(companyIds);
+        if (companies.size() != companyIds.size()) {
+            throw new BadRequestException("Une compagnie sélectionnée est introuvable.");
+        }
+        AjustementTarifUsageResponse result = null;
+        Set<Long> treated = new HashSet<>();
+        for (CompagnieAssurance company : companies) {
+            List<TarifUsage> applicable = targets.stream().filter(tarif -> tarif.getPrimeNette() != null
+                    || tarif.getTarifsCompagnies().stream().anyMatch(rate -> company.getId().equals(rate.getCompagnie().getId())
+                            && (request.getDateFin() == null || !rate.getDateDebut().isAfter(request.getDateFin()))
+                            && (rate.getDateFin() == null || !rate.getDateFin().isBefore(request.getDateDebut())))).toList();
+            if (applicable.isEmpty()) {
+                throw new BadRequestException("Aucun tarif applicable à la compagnie " + company.getNom() + ".");
+            }
+            var current = applyBatch(request, applicable, company);
+            if (result == null) {
+                result = current;
+            }
+            applicable.forEach(tarif -> treated.add(tarif.getId()));
+        }
+        result.setNombreTarifs(treated.size());
+        return result;
+    }
+
+    private AjustementTarifUsageResponse applyBatch(BulkUpdateTarifUsageRequest request, List<TarifUsage> targets,
+            CompagnieAssurance company) {
         boolean adjustment = request.getTypeOperation() == TypeOperationTarifUsage.AJUSTEMENT;
         AjustementTarifUsage batch = ajustementRepository.save(AjustementTarifUsage.builder()
+                .compagnie(company)
                 .typeOperation(request.getTypeOperation())
                 .typeCalcul(adjustment ? request.getTypeCalcul() : null)
                 .sens(adjustment ? request.getSens() : null)
@@ -106,11 +141,19 @@ public class TarifUsageAjustementService {
             LocalDate referenceDate,
             BigDecimal montantInitial
     ) {
-        if (tarif == null || tarif.getId() == null) {
+        return resolveMontantAjuste(tarif, referenceDate, montantInitial, null);
+    }
+
+    @Transactional(readOnly = true)
+    public BigDecimal resolveMontantAjuste(TarifUsage tarif, LocalDate referenceDate, BigDecimal montantInitial, Long companyId) {
+        if (tarif == null || tarif.getId() == null || montantInitial == null) {
             return montantInitial;
         }
         LocalDate reference = referenceDate == null ? LocalDate.now() : referenceDate;
-        return ligneRepository.findApplicable(tarif.getId(), reference, PageRequest.of(0, 1)).stream()
+        List<LigneAjustementTarifUsage> lines = companyId == null
+                ? ligneRepository.findApplicable(tarif.getId(), reference, PageRequest.of(0, 1))
+                : ligneRepository.findApplicableForCompany(List.of(tarif.getId()), reference, companyId);
+        return lines.stream()
                 .map(line -> applyAdjustment(line.getAjustement(), montantInitial))
                 .findFirst()
                 .orElse(montantInitial);
@@ -118,27 +161,37 @@ public class TarifUsageAjustementService {
 
     @Transactional(readOnly = true)
     public Map<Long, BigDecimal> resolvePrimeNettes(Collection<TarifUsage> tarifs, LocalDate referenceDate) {
+        return resolvePrimeNettes(tarifs, referenceDate, null);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<Long, BigDecimal> resolvePrimeNettes(Collection<TarifUsage> tarifs, LocalDate referenceDate, Long companyId) {
         if (tarifs == null || tarifs.isEmpty()) {
             return Map.of();
         }
         Map<Long, BigDecimal> result = new LinkedHashMap<>();
+        LocalDate date = referenceDate == null ? LocalDate.now() : referenceDate;
         tarifs.stream()
                 .filter(tarif -> tarif.getId() != null)
-                .forEach(tarif -> result.put(tarif.getId(), tarif.getPrimeNette()));
+                .forEach(tarif -> result.put(tarif.getId(), basePremium(tarif, companyId, date)));
         if (result.isEmpty()) {
             return result;
         }
         Set<Long> adjusted = new HashSet<>();
-        ligneRepository.findApplicable(
-                result.keySet(),
-                referenceDate == null ? LocalDate.now() : referenceDate
-        ).forEach(line -> {
+        var lines = companyId == null ? ligneRepository.findApplicable(result.keySet(), date)
+                : ligneRepository.findApplicableForCompany(result.keySet(), date, companyId);
+        lines.forEach(line -> {
             Long tarifId = line.getTarifUsage().getId();
-            if (adjusted.add(tarifId)) {
-                result.put(tarifId, line.getPrimeNetteAppliquee());
+            if (result.get(tarifId) != null && adjusted.add(tarifId)) {
+                result.put(tarifId, applyAdjustment(line.getAjustement(), result.get(tarifId)));
             }
         });
         return result;
+    }
+
+    private BigDecimal basePremium(TarifUsage tarif, Long companyId, LocalDate date) {
+        var specific = tarif.tarifPour(companyId, date);
+        return specific == null ? tarif.getPrimeNette() : specific.getPrimeNette();
     }
 
     @Transactional(readOnly = true)
@@ -174,10 +227,9 @@ public class TarifUsageAjustementService {
             TarifUsage tarif,
             BulkUpdateTarifUsageRequest request
     ) {
-        BigDecimal initial = money(tarif.getPrimeNette());
-        BigDecimal applied = request.getTypeOperation() == TypeOperationTarifUsage.REINITIALISATION
-                ? initial
-                : adjust(initial, request.getTypeCalcul(), request.getSens(), request.getValue());
+        BigDecimal initial = basePremium(tarif, batch.getCompagnie() == null ? null : batch.getCompagnie().getId(),
+                request.getDateDebut());
+        BigDecimal applied = initial == null ? null : applyAdjustment(batch, initial);
         return LigneAjustementTarifUsage.builder()
                 .ajustement(batch)
                 .tarifUsage(tarif)
@@ -222,6 +274,8 @@ public class TarifUsageAjustementService {
     ) {
         return AjustementTarifUsageResponse.builder()
                 .id(batch.getId())
+                .compagnieAssuranceId(batch.getCompagnie() == null ? null : batch.getCompagnie().getId())
+                .compagnieAssuranceNom(batch.getCompagnie() == null ? null : batch.getCompagnie().getNom())
                 .typeOperation(batch.getTypeOperation())
                 .typeCalcul(batch.getTypeCalcul())
                 .sens(batch.getSens())

@@ -58,8 +58,12 @@ export default function ContratCreationPage() {
   );
   const selectedSousClasse = form.vehicules[0]?.sousClasse ?? "";
   const usageTarifs = useQuery({
-    queryKey: ["entry-usage-tarifs", form.usageId],
-    queryFn: () => referenceApi.list("tarifs-usage", { usageId: form.usageId }),
+    queryKey: ["referentiel", "tarifs-usage", "entry", form.usageId, form.compagnieAssuranceId, form.dateEffet],
+    queryFn: () => referenceApi.list("tarifs-usage", {
+      usageId: form.usageId,
+      compagnieAssuranceId: form.compagnieAssuranceId || undefined,
+      dateReference: form.dateEffet,
+    }),
     enabled: Boolean(form.usageId && selectedUsage?.bySousClasse),
     staleTime: 60_000,
   });

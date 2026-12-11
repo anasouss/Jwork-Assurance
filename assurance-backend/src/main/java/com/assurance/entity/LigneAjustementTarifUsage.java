@@ -37,10 +37,10 @@ public class LigneAjustementTarifUsage extends BaseEntity {
     @JoinColumn(name = "tarif_usage_id", nullable = false)
     private TarifUsage tarifUsage;
 
-    @Column(name = "prime_nette_initiale", nullable = false, precision = 14, scale = 2)
+    @Column(name = "prime_nette_initiale", precision = 14, scale = 2)
     private BigDecimal primeNetteInitiale;
 
-    @Column(name = "prime_nette_appliquee", nullable = false, precision = 14, scale = 2)
+    @Column(name = "prime_nette_appliquee", precision = 14, scale = 2)
     private BigDecimal primeNetteAppliquee;
 
     @Column(name = "usage_code_snapshot", length = 50)

@@ -29,6 +29,7 @@ public interface LigneAjustementTarifUsageRepository extends JpaRepository<Ligne
             from LigneAjustementTarifUsage ligne
             join fetch ligne.ajustement ajustement
             where ligne.tarifUsage.id = :tarifId
+              and ajustement.compagnie is null
               and ajustement.dateDebut <= :dateReference
               and (ajustement.dateFin is null or ajustement.dateFin >= :dateReference)
             order by ajustement.createdAt desc, ajustement.id desc
@@ -44,6 +45,7 @@ public interface LigneAjustementTarifUsageRepository extends JpaRepository<Ligne
             from LigneAjustementTarifUsage ligne
             join fetch ligne.ajustement ajustement
             where ligne.tarifUsage.id in :tarifIds
+              and ajustement.compagnie is null
               and ajustement.dateDebut <= :dateReference
               and (ajustement.dateFin is null or ajustement.dateFin >= :dateReference)
             order by ajustement.createdAt desc, ajustement.id desc
@@ -51,5 +53,23 @@ public interface LigneAjustementTarifUsageRepository extends JpaRepository<Ligne
     List<LigneAjustementTarifUsage> findApplicable(
             @Param("tarifIds") Collection<Long> tarifIds,
             @Param("dateReference") LocalDate dateReference
+    );
+
+    @Query("""
+            select ligne
+            from LigneAjustementTarifUsage ligne
+            join fetch ligne.ajustement ajustement
+            left join ajustement.compagnie company
+            where ligne.tarifUsage.id in :tarifIds
+              and (company.id is null or company.id = :compagnieId)
+              and ajustement.dateDebut <= :dateReference
+              and (ajustement.dateFin is null or ajustement.dateFin >= :dateReference)
+            order by case when company.id is null then 1 else 0 end,
+                     ajustement.createdAt desc, ajustement.id desc
+            """)
+    List<LigneAjustementTarifUsage> findApplicableForCompany(
+            @Param("tarifIds") Collection<Long> tarifIds,
+            @Param("dateReference") LocalDate dateReference,
+            @Param("compagnieId") Long compagnieId
     );
 }

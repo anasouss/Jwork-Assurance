@@ -11,6 +11,7 @@ import com.assurance.entity.GroupeUsageAttestation;
 import com.assurance.entity.Marque;
 import com.assurance.entity.SousClasse;
 import com.assurance.entity.TarifUsage;
+import com.assurance.entity.TarifUsageCompagnie;
 import com.assurance.entity.Usage;
 import com.assurance.enums.ModeTarificationGarantie;
 import com.assurance.enums.SourceValeurGarantie;
@@ -18,6 +19,7 @@ import com.assurance.enums.TypeGarantie;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -79,8 +81,7 @@ public final class ReferenceCatalogueActivity {
         if (tarif.getSousClasse() != null) references.add(state(tarif.getSousClasse()).subject());
         if (tarif.getCategorieTransport() != null) references.add(state(tarif.getCategorieTransport()).subject());
         tarif.getCarburants().forEach(carburant -> references.add(state(carburant).subject()));
-        return state(ActivityRecordType.TARIF_USAGE, tarif.getId(), "Tarif " + label(usage.getCode(), usage.getLibelle()),
-                new ActivityValues().put("Usage", label(usage.getCode(), usage.getLibelle()))
+        var values = new ActivityValues().put("Usage", label(usage.getCode(), usage.getLibelle()))
                         .put("Sous-classe", tarif.getSousClasse() == null ? null : label(tarif.getSousClasse().getCode(), tarif.getSousClasse().getLibelle()))
                         .put("Catégorie de transport", tarif.getCategorieTransport() == null ? null : label(tarif.getCategorieTransport().getCode(), tarif.getCategorieTransport().getLibelle()))
                         .put("Carburants", tarif.getCarburants().stream().map(carburant -> label(carburant.getCode(), carburant.getLibelle()))
@@ -89,7 +90,23 @@ public final class ReferenceCatalogueActivity {
                         .put("Places minimum", tarif.getNombrePlacesMin()).put("Places maximum", tarif.getNombrePlacesMax())
                         .put("PTC minimum", tarif.getPtcMin()).put("PTC maximum", tarif.getPtcMax())
                         .put("Prime nette initiale", tarif.getPrimeNette()).put("Prime par place", tarif.getPrimeParPlace())
-                        .put("Actif", tarif.getActif()), references);
+                        .put("Actif", tarif.getActif());
+        tarif.getTarifsCompagnies().stream()
+                .sorted(Comparator.comparing((TarifUsageCompagnie rate) -> rate.getCompagnie().getId())
+                        .thenComparing(TarifUsageCompagnie::getDateDebut))
+                .forEach(rate -> {
+                    var company = rate.getCompagnie();
+                    var reference = ActivityReference.of(ActivityRecordType.COMPAGNIE, company.getId(), company.getNom());
+                    if (!references.contains(reference)) {
+                        references.add(reference);
+                    }
+                    String period = company.getNom() + " (" + rate.getDateDebut() + ")";
+                    values.put("Prime nette - " + period, rate.getPrimeNette())
+                            .put("Prime par place - " + period, rate.getPrimeParPlace())
+                            .put("Fin - " + period, rate.getDateFin());
+                });
+        return state(ActivityRecordType.TARIF_USAGE, tarif.getId(), "Tarif " + label(usage.getCode(), usage.getLibelle()),
+                values, references);
     }
 
     public static State state(CategorieTransport categorie) {

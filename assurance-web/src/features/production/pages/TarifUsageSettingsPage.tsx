@@ -55,6 +55,7 @@ export default function TarifUsageSettingsPage() {
   const sousClasses = useReference("sous-classes");
   const [editing, setEditing] = useState<ReferenceOption | null>(null);
   const [payload, setPayload] = useState<TarifForm>(emptyTarifUsage);
+  const [activePeriodId, setActivePeriodId] = useState<string>();
   const [filterUsageId, setFilterUsageId] = useState("");
   const [tarifDialogOpen, setTarifDialogOpen] = useState(false);
   const [coverageConfirmation, setCoverageConfirmation] = useState<{ request: TarifSave; companies: ReferenceOption[] }>();
@@ -78,6 +79,7 @@ export default function TarifUsageSettingsPage() {
     dateDebut: toDateOnly(new Date())!,
   });
   const selectedUsage = usages.data?.find((usage) => usage.id === payload.usageId);
+  const activePeriod = payload.periods.find((period) => period.id === activePeriodId) ?? payload.periods[0];
   const activeCompanies = (compagnies.data ?? []).filter((company) => company.actif !== false);
   const companyRates = useMemo(() => datedTariffRows(payload.periods), [payload.periods]);
   const targetedCompanies = new Set(companyRates.flatMap((row) => row.compagnieIds));
@@ -98,6 +100,7 @@ export default function TarifUsageSettingsPage() {
 
   useEffect(() => {
     setPayload(editing ? tarifPayload(editing) : emptyTarifUsage());
+    setActivePeriodId(undefined);
   }, [editing]);
 
   useEffect(() => {
@@ -313,7 +316,8 @@ export default function TarifUsageSettingsPage() {
             <DialogDescription className="sr-only">Critères du véhicule et tarifs par compagnie.</DialogDescription>
           </DialogHeader>
           <div className="min-h-0 space-y-4 overflow-y-auto p-1">
-          <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className={cn("grid items-end gap-3 sm:grid-cols-2",
+            activePeriod ? "min-[56rem]:grid-cols-3 min-[70rem]:grid-cols-6" : "lg:grid-cols-4")}>
             <Field label="Usage" required>
               <Select
                 value={payload.usageId || "__none"}
@@ -403,10 +407,20 @@ export default function TarifUsageSettingsPage() {
                 </Select>
               </Field>
             ) : null}
+            {activePeriod ? (
+              <Fragment key={activePeriod.id}>
+                <DateField label="Début" required value={activePeriod.dateDebut}
+                  onChange={(dateDebut) => update({ periods: payload.periods.map((period) =>
+                    period.id === activePeriod.id ? { ...period, dateDebut } : period) })} />
+                <DateField label="Fin" value={activePeriod.dateFin} minDate={isoDate(activePeriod.dateDebut)}
+                  onChange={(dateFin) => update({ periods: payload.periods.map((period) =>
+                    period.id === activePeriod.id ? { ...period, dateFin } : period) })} />
+              </Fragment>
+            ) : null}
           </div>
           <CompanyRatesEditor schedule={payload} companies={compagnies.data ?? []} missingCompanies={missingCompanies}
             activeCompanyCount={activeCompanies.length} conflicts={rateConflicts}
-            onChange={update} />
+            activePeriod={activePeriod} onPeriodSelect={setActivePeriodId} onChange={update} />
           {compagnies.isError ? <p role="alert" className="text-sm text-destructive">Impossible de charger les compagnies.</p> : null}
           </div>
           <DialogFooter>
@@ -418,7 +432,8 @@ export default function TarifUsageSettingsPage() {
                   payload,
                   Boolean(selectedUsage?.bySousClasse),
                   Boolean(selectedUsage?.byCarburant),
-                  confirmCoverageChange
+                  confirmCoverageChange,
+                  setActivePeriodId
                 )}
               >
                 <Plus className="size-4" />
@@ -944,12 +959,14 @@ function findRateConflicts(rates: DatedTariffRow[]): RateConflict[] {
   return conflicts;
 }
 
-function CompanyRatesEditor({ schedule, companies, missingCompanies, activeCompanyCount, conflicts, onChange }: {
+function CompanyRatesEditor({ schedule, companies, missingCompanies, activeCompanyCount, conflicts, activePeriod, onPeriodSelect, onChange }: {
   schedule: TarifSchedule;
   companies: ReferenceOption[];
   missingCompanies: ReferenceOption[];
   activeCompanyCount: number;
   conflicts: RateConflict[];
+  activePeriod?: TarifPeriod;
+  onPeriodSelect: (id: string | undefined) => void;
   onChange: (patch: Partial<TarifSchedule>) => void;
 }) {
   const { sharedRate, periods } = schedule;
@@ -960,10 +977,23 @@ function CompanyRatesEditor({ schedule, companies, missingCompanies, activeCompa
     onChange({ periods: periods.map((period) => period.id === id ? { ...period, ...patch } : period) });
   }
 
+  function addPeriod(rows?: TarifRow[]) {
+    const period = newTarifPeriod(rows);
+    onChange({ periods: [...periods, period] });
+    onPeriodSelect(period.id);
+  }
+
+  function removePeriod(id: string) {
+    const index = periods.findIndex((period) => period.id === id);
+    const remaining = periods.filter((period) => period.id !== id);
+    onChange({ periods: remaining });
+    onPeriodSelect(remaining[Math.min(index, remaining.length - 1)]?.id);
+  }
+
   function addRemainingCompanies(period?: TarifPeriod) {
     const compagnieIds = missingCompanies.map((company) => company.id);
     if (!period) {
-      onChange({ periods: [...periods, newTarifPeriod([newTarifRow({ compagnieIds })])] });
+      addPeriod([newTarifRow({ compagnieIds })]);
       return;
     }
     const emptyRow = period.rows.find((row) => row.compagnieIds.length === 0
@@ -992,7 +1022,7 @@ function CompanyRatesEditor({ schedule, companies, missingCompanies, activeCompa
               <Plus className="size-4" /> Tarif toutes compagnies
             </Button>
           ) : null}
-          <Button type="button" variant="outline" size="sm" onClick={() => onChange({ periods: [...periods, newTarifPeriod()] })}>
+          <Button type="button" variant="outline" size="sm" onClick={() => addPeriod()}>
             <Plus className="size-4" /> Ajouter une période
           </Button>
         </div>
@@ -1012,32 +1042,39 @@ function CompanyRatesEditor({ schedule, companies, missingCompanies, activeCompa
           </Button>
         </div>
       ) : null}
-      {periods.map((period, index) => (
-        <section key={period.id} className="space-y-3 border-b pb-3">
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div className="grid min-w-0 flex-1 items-end gap-3 sm:grid-cols-[auto_minmax(0,12rem)_minmax(0,12rem)]">
-              <h4 className="self-center whitespace-nowrap text-sm font-semibold">Période {index + 1}</h4>
-              <DateField label="Début" required value={period.dateDebut}
-                onChange={(dateDebut) => updatePeriod(period.id, { dateDebut })} />
-              <DateField label="Fin" value={period.dateFin} minDate={isoDate(period.dateDebut)}
-                onChange={(dateFin) => updatePeriod(period.id, { dateFin })} />
-            </div>
-            <Button type="button" variant="ghost" size="icon" aria-label={`Retirer la période ${index + 1}`}
-              title={`Retirer la période ${index + 1}`}
-              onClick={() => onChange({ periods: periods.filter(({ id }) => id !== period.id) })}>
+      {activePeriod ? (
+        <section className="space-y-3 border-b pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {periods.length > 1 ? (
+              <Select value={activePeriod.id} onValueChange={onPeriodSelect}>
+                <SelectTrigger className="w-auto min-w-0 max-w-full" aria-label="Période affichée">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {periods.map((period, index) => (
+                    <SelectItem key={period.id} value={period.id}>
+                      Période {index + 1}{period.dateDebut ? ` · ${formatIsoDate(period.dateDebut)}` : ""}
+                      {period.dateFin ? ` au ${formatIsoDate(period.dateFin)}` : ""}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : <h4 className="text-sm font-semibold">Tarifs par compagnie</h4>}
+            <Button type="button" variant="ghost" size="icon" aria-label="Retirer la période affichée"
+              title="Retirer la période affichée" onClick={() => removePeriod(activePeriod.id)}>
               <Trash2 className="size-4" />
             </Button>
           </div>
-          {period.rows.length > 0 ? (
+          {activePeriod.rows.length > 0 ? (
             <div aria-hidden="true" className="mr-11 hidden grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)] gap-3 text-sm font-medium md:grid">
               <span>Compagnies <span className="text-red-500">*</span></span>
               <span>Prime nette <span className="text-red-500">*</span></span>
               <span>Prime par place</span>
             </div>
           ) : null}
-          {period.rows.map((row) => {
+          {activePeriod.rows.map((row) => {
             const updateRow = (patch: Partial<TarifRow>) =>
-              updatePeriod(period.id, { rows: period.rows.map((current) => current.id === row.id ? { ...current, ...patch } : current) });
+              updatePeriod(activePeriod.id, { rows: activePeriod.rows.map((current) => current.id === row.id ? { ...current, ...patch } : current) });
             return (
               <div key={row.id} className={cn("flex items-start gap-2 md:items-end",
                 conflictingRows.has(row.id) && "rounded-sm outline outline-1 outline-destructive/60")}>
@@ -1052,9 +1089,9 @@ function CompanyRatesEditor({ schedule, companies, missingCompanies, activeCompa
                 <Button type="button" variant="ghost" size="icon" className="shrink-0 max-md:mt-6"
                   aria-label="Retirer ce tarif" title="Retirer ce tarif"
                   onClick={() => {
-                    const rows = period.rows.filter(({ id }) => id !== row.id);
-                    if (rows.length) updatePeriod(period.id, { rows });
-                    else onChange({ periods: periods.filter(({ id }) => id !== period.id) });
+                    const rows = activePeriod.rows.filter(({ id }) => id !== row.id);
+                    if (rows.length) updatePeriod(activePeriod.id, { rows });
+                    else removePeriod(activePeriod.id);
                   }}>
                   <Trash2 className="size-4" />
                 </Button>
@@ -1063,17 +1100,12 @@ function CompanyRatesEditor({ schedule, companies, missingCompanies, activeCompa
           })}
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" size="sm"
-              onClick={() => updatePeriod(period.id, { rows: [...period.rows, newTarifRow()] })}>
+              onClick={() => updatePeriod(activePeriod.id, { rows: [...activePeriod.rows, newTarifRow()] })}>
               <Plus className="size-4" /> Ajouter un tarif
             </Button>
-            {periods.length > 1 && missingCompanies.length > 0 ? (
-              <Button type="button" variant="outline" size="sm" onClick={() => addRemainingCompanies(period)}>
-                <Plus className="size-4" /> Ajouter les compagnies restantes
-              </Button>
-            ) : null}
           </div>
         </section>
-      ))}
+      ) : null}
       {conflicts.length > 0 ? (
         <ul role="status" className="list-disc space-y-1 pl-5 text-sm text-destructive">
           {conflicts.map(({ first, second, companyIds }) => (
@@ -1098,9 +1130,9 @@ function CompanyRatesEditor({ schedule, companies, missingCompanies, activeCompa
               {missingCompanies.map((company) => <li key={company.id}>{company.libelle}</li>)}
             </ul>
           </details>
-          {periods.length <= 1 ? <Button type="button" variant="outline" size="sm" onClick={() => addRemainingCompanies(periods[0])}>
+          <Button type="button" variant="outline" size="sm" onClick={() => addRemainingCompanies(activePeriod)}>
             <Plus className="size-4" /> Ajouter les compagnies restantes
-          </Button> : null}
+          </Button>
         </div>
       ) : null}
     </section>
@@ -1212,7 +1244,8 @@ function saveTarif(
   payload: TarifForm,
   sousClasseRequired: boolean,
   carburantRequired: boolean,
-  mutate: (variables: { id?: string; value: UpsertTarifUsageRequest }) => void
+  mutate: (variables: TarifSave) => void,
+  selectPeriod: (id: string) => void
 ) {
   if (sousClasseRequired && !payload.sousClasseId) {
     toast.error("La sous-classe est obligatoire pour cet usage");
@@ -1227,17 +1260,26 @@ function saveTarif(
     toast.error("Ajoutez au moins un tarif.");
     return;
   }
-  if (rows.some((rate) => rate.compagnieIds.length === 0)) {
+  const missingCompany = rows.find((rate) => rate.compagnieIds.length === 0);
+  if (missingCompany) {
+    selectPeriod(payload.periods[missingCompany.period - 1].id);
     toast.error("Choisissez les compagnies de chaque tarif.");
     return;
   }
-  if ((payload.sharedRate && payload.sharedRate.primeNette == null) || rows.some((rate) => rate.primeNette == null)) {
+  const missingAmount = rows.find((rate) => rate.primeNette == null);
+  if ((payload.sharedRate && payload.sharedRate.primeNette == null) || missingAmount) {
+    if (missingAmount) selectPeriod(payload.periods[missingAmount.period - 1].id);
     toast.error("Renseignez la prime nette de chaque tarif.");
     return;
   }
   const parsed = tarifUsageSchema.safeParse(tarifRequest(payload));
   if (!parsed.success) {
-    toast.error(parsed.error.issues[0]?.message ?? "Formulaire incomplet");
+    const issue = parsed.error.issues[0];
+    if (issue?.path[0] === "tarifsCompagnies" && typeof issue.path[1] === "number") {
+      const row = rows[issue.path[1]];
+      if (row) selectPeriod(payload.periods[row.period - 1].id);
+    }
+    toast.error(issue?.message ?? "Formulaire incomplet");
     return;
   }
   mutate({ id: editing?.id, value: parsed.data });

@@ -201,14 +201,14 @@ export default function TarifUsageSettingsPage() {
             Ajouter tarif usage
           </PermissionButton>
           <PermissionButton permission="tarif-usage:adjust" variant="outline" onClick={() => {
-            setResetPayload(current => ({ ...current, compagnieIds: filterCompanyId ? [filterCompanyId] : [] }));
+            setResetPayload(current => ({ ...current, compagnieIds: filterCompanyId ? [filterCompanyId] : undefined }));
             setResetDialogOpen(true);
           }}>
             <RotateCcw className="size-4" />
             Réinitialiser
           </PermissionButton>
           <PermissionButton permission="tarif-usage:adjust" onClick={() => {
-            setBulkPayload(current => ({ ...current, compagnieIds: filterCompanyId ? [filterCompanyId] : [] }));
+            setBulkPayload(current => ({ ...current, compagnieIds: filterCompanyId ? [filterCompanyId] : undefined }));
             setBulkDialogOpen(true);
           }}>
             Ajuster les tarifs
@@ -447,9 +447,9 @@ export default function TarifUsageSettingsPage() {
             />
             <DateField label="Date de début" value={bulkPayload.dateDebut} onChange={(dateDebut) => setBulkPayload((current) => ({ ...current, dateDebut }))} required />
             <DateField label="Date de fin" value={bulkPayload.dateFin} minDate={isoDate(bulkPayload.dateDebut)} onChange={(dateFin) => setBulkPayload((current) => ({ ...current, dateFin }))} />
-            <Field label="Compagnies">
-              <CompanySelect companies={compagnies.data ?? []} value={bulkPayload.compagnieIds ?? []}
-                onChange={(compagnieIds) => setBulkPayload(current => ({ ...current, compagnieIds }))} allByDefault />
+            <Field label="Compagnies" required>
+              <CompanySelect companies={compagnies.data ?? []} value={bulkPayload.compagnieIds}
+                onChange={(compagnieIds) => setBulkPayload(current => ({ ...current, compagnieIds }))} />
             </Field>
             <div className="lg:col-span-3">
               <Field label="Motif">
@@ -482,9 +482,9 @@ export default function TarifUsageSettingsPage() {
             <DateField label="Date de début" value={resetPayload.dateDebut} onChange={(dateDebut) => setResetPayload((current) => ({ ...current, dateDebut }))} required />
             <DateField label="Date de fin" value={resetPayload.dateFin} minDate={isoDate(resetPayload.dateDebut)} onChange={(dateFin) => setResetPayload((current) => ({ ...current, dateFin }))} />
             <div className="sm:col-span-2">
-              <Field label="Compagnies">
-                <CompanySelect companies={compagnies.data ?? []} value={resetPayload.compagnieIds ?? []}
-                  onChange={(compagnieIds) => setResetPayload(current => ({ ...current, compagnieIds }))} allByDefault />
+              <Field label="Compagnies" required>
+                <CompanySelect companies={compagnies.data ?? []} value={resetPayload.compagnieIds}
+                  onChange={(compagnieIds) => setResetPayload(current => ({ ...current, compagnieIds }))} />
               </Field>
             </div>
             <div className="sm:col-span-2">
@@ -817,6 +817,10 @@ function submitTariffOperation(
   filterUsageId: string,
   mutate: (payload: BulkUpdateTarifUsageRequest) => void
 ) {
+  if (payload.compagnieIds === undefined) {
+    toast.error("Choisissez toutes les compagnies ou sélectionnez au moins une compagnie.");
+    return;
+  }
   const parsed = bulkTarifUsageSchema.safeParse({
     ...payload,
     dateFin: payload.dateFin || undefined,
@@ -868,6 +872,8 @@ function useReference(path: string) {
   });
 }
 
+const tariffColumns = "min-[70rem]:grid-cols-[minmax(14rem,2fr)_minmax(7rem,1fr)_minmax(8rem,1fr)_minmax(9.25rem,1fr)_minmax(9.25rem,1fr)]";
+
 function CompanyRatesEditor({ rates, companies, onChange }: {
   rates: TarifRow[];
   companies: ReferenceOption[];
@@ -884,38 +890,41 @@ function CompanyRatesEditor({ rates, companies, onChange }: {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold">Tarifs</h3>
         <Button type="button" variant="outline" size="sm"
-          onClick={() => onChange([...rates, newTarifRow(rates.length ? "companies" : "all")])}>
+          onClick={() => onChange([...rates, newTarifRow("companies")])}>
           <Plus className="size-4" /> Ajouter un tarif
         </Button>
       </div>
+      {rates.length > 0 ? (
+        <div aria-hidden="true" className={cn("mr-11 hidden gap-3 text-sm font-medium min-[70rem]:grid", tariffColumns)}>
+          <span>Compagnies <span className="text-red-500">*</span></span>
+          <span>Prime nette <span className="text-red-500">*</span></span>
+          <span>Prime par place</span>
+          <span>Début</span>
+          <span>Fin</span>
+        </div>
+      ) : null}
       {rates.map((rate) => (
         <div key={rate.id} className="flex items-start gap-2 border-b pb-3 min-[70rem]:items-end">
-          <div className="grid min-w-0 flex-1 items-end gap-3 sm:max-md:grid-cols-2 md:max-[70rem]:grid-cols-3 min-[70rem]:grid-cols-[minmax(13rem,1.15fr)_minmax(11rem,1.5fr)_minmax(7rem,0.7fr)_minmax(7.5rem,0.7fr)_minmax(9.25rem,0.85fr)_minmax(9.25rem,0.85fr)]">
+          <div className={cn("grid min-w-0 flex-1 items-end gap-3 sm:max-md:grid-cols-2 md:max-[70rem]:grid-cols-3",
+            "min-[70rem]:[&>div>label>span:first-child]:sr-only", tariffColumns)}>
             <div className="min-w-0">
-              <Field label="Périmètre">
-                <Select value={rate.scope} onValueChange={(scope: TarifRow["scope"]) => updateRate(rate.id, { scope })}>
-                  <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all" disabled={Boolean(sharedRate && sharedRate.id !== rate.id)}>Toutes les compagnies</SelectItem>
-                    <SelectItem value="companies">Compagnies sélectionnées</SelectItem>
-                  </SelectContent>
-                </Select>
+              <Field label="Compagnies" required>
+                <CompanySelect companies={companies}
+                  value={rate.scope === "all" ? [] : rate.compagnieIds.length ? rate.compagnieIds : undefined}
+                  allDisabled={Boolean(sharedRate && sharedRate.id !== rate.id)}
+                  onChange={(ids) => updateRate(rate.id, {
+                    scope: ids?.length === 0 ? "all" : "companies",
+                    compagnieIds: ids ?? [],
+                  })} />
               </Field>
             </div>
-            {rate.scope === "companies" ? (
-              <div className="min-w-0">
-                <Field label="Compagnies" required>
-                  <CompanySelect companies={companies} value={rate.compagnieIds} onChange={(compagnieIds) => updateRate(rate.id, { compagnieIds })} />
-                </Field>
-              </div>
-            ) : <div aria-hidden="true" className="max-[70rem]:hidden" />}
             <div className="min-w-0">
               <MoneyField label="Prime nette" required value={rate.primeNette} onChange={(primeNette) => updateRate(rate.id, { primeNette })} />
             </div>
             <div className="min-w-0">
               <MoneyField label="Prime par place" value={rate.primeParPlace} onChange={(primeParPlace) => updateRate(rate.id, { primeParPlace })} />
             </div>
-            {rate.scope === "companies" ? (
+            {rate.scope === "companies" && rate.compagnieIds.length > 0 ? (
               <>
                 <div className="min-w-0">
                   <DateField label="Début" required value={rate.dateDebut} onChange={(dateDebut) => updateRate(rate.id, { dateDebut })} />
@@ -924,7 +933,12 @@ function CompanyRatesEditor({ rates, companies, onChange }: {
                   <DateField label="Fin" value={rate.dateFin} minDate={isoDate(rate.dateDebut)} onChange={(dateFin) => updateRate(rate.id, { dateFin })} />
                 </div>
               </>
-            ) : null}
+            ) : (
+              <>
+                <span aria-hidden="true" className="hidden h-9 items-center text-muted-foreground min-[70rem]:flex">-</span>
+                <span aria-hidden="true" className="hidden h-9 items-center text-muted-foreground min-[70rem]:flex">-</span>
+              </>
+            )}
           </div>
           <Button type="button" variant="ghost" size="icon" className="shrink-0 max-[70rem]:mt-6" aria-label="Retirer ce tarif" title="Retirer ce tarif"
             onClick={() => onChange(rates.filter(({ id }) => id !== rate.id))}>
@@ -936,15 +950,18 @@ function CompanyRatesEditor({ rates, companies, onChange }: {
   );
 }
 
-function CompanySelect({ companies, value, onChange, allByDefault }: {
+function CompanySelect({ companies, value, onChange, allDisabled }: {
   companies: ReferenceOption[];
-  value: string[];
-  onChange: (value: string[]) => void;
-  allByDefault?: boolean;
+  value?: string[];
+  onChange: (value: string[] | undefined) => void;
+  allDisabled?: boolean;
 }) {
-  return <ReferenceMultiSelect options={companies} value={value} onChange={onChange}
+  const allSelected = value?.length === 0;
+  return <ReferenceMultiSelect options={companies} value={value ?? []}
+    onChange={(ids) => onChange(ids.length > 0 ? ids : undefined)}
     searchLabel="Rechercher une compagnie..." noResults="Aucune compagnie."
-    allLabel={allByDefault ? "Toutes les compagnies" : undefined} />;
+    allChoice={{ label: "Toutes les compagnies", selected: allSelected, disabled: allDisabled,
+      toggle: () => onChange(allSelected ? undefined : []) }} />;
 }
 
 function FuelMultiSelect({ carburants, value, onChange }: {
@@ -962,29 +979,28 @@ function ReferenceMultiSelect({
   onChange,
   searchLabel,
   noResults,
-  allLabel,
+  allChoice,
 }: {
   options: ReferenceOption[];
   value: string[];
   onChange: (value: string[]) => void;
   searchLabel: string;
   noResults: string;
-  allLabel?: string;
+  allChoice?: { label: string; selected: boolean; disabled?: boolean; toggle: () => void };
 }) {
   const available = options.filter((option) => option.actif !== false || value.includes(option.id));
-  const selected = available.filter((carburant) => value.includes(carburant.id));
-  const label = selected.length === 0
-    ? allLabel ?? "Choisir"
-    : selected.length === 1
-      ? selected[0].libelle
-      : selected.map((carburant) => carburant.libelle).join(", ");
+  const selected = available.filter((option) => value.includes(option.id));
+  const label = allChoice?.selected ? allChoice.label
+    : value.length === 0 ? "Choisir"
+    : value.length === selected.length ? selected.map((option) => option.libelle).join(", ")
+    : `${value.length} sélectionné(s)`;
 
-  function toggle(carburantId: string) {
+  function toggle(optionId: string) {
     const next = new Set(value);
-    if (next.has(carburantId)) {
-      next.delete(carburantId);
+    if (next.has(optionId)) {
+      next.delete(optionId);
     } else {
-      next.add(carburantId);
+      next.add(optionId);
     }
     onChange(Array.from(next));
   }
@@ -992,8 +1008,8 @@ function ReferenceMultiSelect({
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button type="button" variant="outline" className="h-9 w-full min-w-0 justify-between px-3 font-normal">
-          <span className={cn("truncate", selected.length === 0 && "text-muted-foreground")}>{label}</span>
+        <Button type="button" variant="outline" title={label} className="h-9 w-full min-w-0 justify-between px-3 font-normal">
+          <span className={cn("truncate", value.length === 0 && !allChoice?.selected && "text-muted-foreground")}>{label}</span>
           <ChevronsUpDown className="size-4 shrink-0 opacity-50" />
         </Button>
       </PopoverTrigger>
@@ -1003,21 +1019,22 @@ function ReferenceMultiSelect({
           <CommandList className="max-h-64">
             <CommandEmpty>{noResults}</CommandEmpty>
             <CommandGroup>
-              {allLabel ? <CommandItem value={allLabel} onSelect={() => onChange([])}>
-                <Check className={cn("size-4", value.length === 0 ? "opacity-100" : "opacity-0")} />
-                {allLabel}
+              {allChoice ? <CommandItem value={allChoice.label} disabled={allChoice.disabled} onSelect={allChoice.toggle}>
+                <Check className={cn("size-4", allChoice.selected ? "opacity-100" : "opacity-0")} />
+                {allChoice.label}
               </CommandItem> : null}
-              {available.map((carburant) => {
-                const checked = value.includes(carburant.id);
+              {available.map((option) => {
+                const checked = value.includes(option.id);
                 return (
                   <CommandItem
-                    key={carburant.id}
-                    value={`${carburant.code ?? ""} ${carburant.libelle}`}
+                    key={option.id}
+                    value={`option-${option.id}`}
+                    keywords={[option.libelle, option.code ?? ""]}
                     className="cursor-pointer"
-                    onSelect={() => toggle(carburant.id)}
+                    onSelect={() => toggle(option.id)}
                   >
                     <Check className={cn("size-4", checked ? "opacity-100" : "opacity-0")} />
-                    <span className="truncate">{carburant.libelle}</span>
+                    <span className="truncate">{option.libelle}</span>
                   </CommandItem>
                 );
               })}
@@ -1048,6 +1065,10 @@ function saveTarif(
     toast.error("Ajoutez au moins un tarif.");
     return;
   }
+  if (payload.rates.some((rate) => rate.scope === "companies" && rate.compagnieIds.length === 0)) {
+    toast.error("Choisissez les compagnies de chaque tarif.");
+    return;
+  }
   if (payload.rates.some((rate) => rate.primeNette == null)) {
     toast.error("Renseignez la prime nette de chaque tarif.");
     return;
@@ -1065,7 +1086,7 @@ function newTarifRow(scope: TarifRow["scope"], values?: Partial<UpsertTarifUsage
 }
 
 function emptyTarifUsage(): TarifForm {
-  return { usageId: "", actif: true, rates: [newTarifRow("all")] };
+  return { usageId: "", actif: true, rates: [newTarifRow("companies")] };
 }
 
 function tarifPayload(tarif: ReferenceOption): TarifForm {

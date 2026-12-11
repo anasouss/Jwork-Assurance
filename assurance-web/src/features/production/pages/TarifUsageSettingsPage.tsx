@@ -585,9 +585,9 @@ export default function TarifUsageSettingsPage() {
                   <TableHead>PTC</TableHead>
                   <TableHead>Sous-classe</TableHead>
                   <TableHead>Compagnies</TableHead>
-                  <TableHead>Prime place</TableHead>
-                  <TableHead className="text-right">Tarif initial</TableHead>
-                  <TableHead className="text-right">Tarif applicable</TableHead>
+                  <TableHead>Prime par place</TableHead>
+                  <TableHead className="text-right">Tarif initial hors places</TableHead>
+                  <TableHead className="text-right">Tarif ajusté hors places</TableHead>
                   <TableHead className="w-20 text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
@@ -670,8 +670,8 @@ export default function TarifUsageSettingsPage() {
                               <TableHead>Compagnie</TableHead>
                               <TableHead>Début</TableHead>
                               <TableHead>Fin</TableHead>
-                              <TableHead className="text-right">Tarif initial</TableHead>
-                              <TableHead className="text-right">Prime place</TableHead>
+                              <TableHead className="text-right">Tarif initial hors places</TableHead>
+                              <TableHead className="text-right">Prime par place</TableHead>
                             </TableRow>
                           </TableHeader>
                           <TableBody>

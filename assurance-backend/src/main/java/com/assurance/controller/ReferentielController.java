@@ -69,6 +69,7 @@ import com.assurance.security.TenantContext;
 import com.assurance.service.RichTextSanitizer;
 import com.assurance.service.GrilleTarifaireCatalogueService;
 import com.assurance.service.TarifUsageAjustementService;
+import com.assurance.service.UsageTariffOverlap;
 import com.assurance.service.TiersCompagnieService;
 import com.assurance.service.CatalogueActivityService;
 import jakarta.validation.Valid;
@@ -2341,8 +2342,16 @@ public class ReferentielController {
         BigDecimal pfMin = Boolean.TRUE.equals(usage.getByPuissanceFiscale()) ? request.getPuissanceFiscaleMin() : null;
         BigDecimal pfMax = Boolean.TRUE.equals(usage.getByPuissanceFiscale()) ? request.getPuissanceFiscaleMax() : null;
         boolean active = !Boolean.FALSE.equals(request.getActif());
-        if (active) {
-            validateUniqueUsageTariff(tarif, request, usage, categorieTransport, sousClasse, carburants, pfMin, pfMax);
+        List<TarifUsage> otherTariffs = active
+                ? tarifUsageRepository.findByUsage_IdAndActifTrue(usage.getId()).stream()
+                        .filter(other -> !Objects.equals(other.getId(), tarif.getId())).toList()
+                : List.of();
+        validateUsageTariffRange("Puissance fiscale", pfMin, pfMax);
+        if (Boolean.TRUE.equals(usage.getByPrime())) {
+            validateUsageTariffRange("Nombre de places", request.getNombrePlacesMin(), request.getNombrePlacesMax());
+        }
+        if (Boolean.TRUE.equals(usage.getByPtc())) {
+            validateUsageTariffRange("PTC", request.getPtcMin(), request.getPtcMax());
         }
         tarif.setUsage(usage);
         tarif.setCategorieTransport(categorieTransport);
@@ -2361,29 +2370,22 @@ public class ReferentielController {
         if (tarif.getPrimeNette() == null && tarif.getTarifsCompagnies().isEmpty()) {
             throw new BadRequestException("Saisissez un tarif pour toutes les compagnies ou pour une compagnie.");
         }
+        for (TarifUsage other : otherTariffs) {
+            if (UsageTariffOverlap.sameCriteria(tarif, other)) {
+                throw new BadRequestException("Un tarif actif existe déjà pour ces critères. Modifiez ses tarifs par compagnie.");
+            }
+            if (UsageTariffOverlap.conflicts(tarif, other)) {
+                throw new BadRequestException("Les critères se chevauchent avec le tarif actif n° " + other.getId()
+                        + " pour une même compagnie et période.");
+            }
+        }
         tarif.setActif(active);
     }
 
-    private void validateUniqueUsageTariff(TarifUsage tarif, UpsertTarifUsageRequest request, Usage usage,
-            CategorieTransport category, SousClasse subclass, Set<Carburant> fuels, BigDecimal pfMin, BigDecimal pfMax) {
-        var fuelIds = fuels.stream().map(Carburant::getId).collect(java.util.stream.Collectors.toSet());
-        boolean duplicate = tarifUsageRepository.findByUsage_IdAndActifTrue(usage.getId()).stream()
-                .filter(other -> !Objects.equals(other.getId(), tarif.getId()))
-                .anyMatch(other ->
-                        Objects.equals(other.getCategorieTransport() == null ? null : other.getCategorieTransport().getId(),
-                                category == null ? null : category.getId())
-                        && Objects.equals(other.getSousClasse() == null ? null : other.getSousClasse().getId(),
-                                subclass == null ? null : subclass.getId())
-                        && other.getCarburants().stream().map(Carburant::getId)
-                                .collect(java.util.stream.Collectors.toSet()).equals(fuelIds)
-                        && !amountsDiffer(other.getPuissanceFiscaleMin(), pfMin)
-                        && !amountsDiffer(other.getPuissanceFiscaleMax(), pfMax)
-                        && !amountsDiffer(other.getNombrePlacesMin(), request.getNombrePlacesMin())
-                        && !amountsDiffer(other.getNombrePlacesMax(), request.getNombrePlacesMax())
-                        && !amountsDiffer(other.getPtcMin(), request.getPtcMin())
-                        && !amountsDiffer(other.getPtcMax(), request.getPtcMax()));
-        if (duplicate) {
-            throw new BadRequestException("Un tarif actif existe déjà pour ces critères. Modifiez ses tarifs par compagnie.");
+    private void validateUsageTariffRange(String field, BigDecimal min, BigDecimal max) {
+        if ((min != null && min.signum() < 0) || (max != null && max.signum() < 0)
+                || (min != null && max != null && min.compareTo(max) > 0)) {
+            throw new BadRequestException(field + " : renseignez des bornes positives ou nulles, avec un minimum inférieur ou égal au maximum.");
         }
     }
 

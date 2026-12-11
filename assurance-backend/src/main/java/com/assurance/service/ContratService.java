@@ -7923,7 +7923,15 @@ public class ContratService {
         if (Boolean.TRUE.equals(garantie.getResponsabiliteCivile())) {
             BigDecimal primeRc = calculGarantieService.calculerPrimeResponsabiliteCivile(contrat, vehicule, remorque, garantie);
             if (primeRc == null) {
-                throw new BadRequestException("Tarif RC manquant pour la cible " + garantie.getCode());
+                Usage usage = resolveUsageCible(contrat, vehicule, remorque);
+                String plate = remorque != null ? remorque.getImmatriculation()
+                        : vehicule != null ? vehicule.getImmatriculation() : null;
+                String company = contrat.getCompagnieAssurance() == null ? null : contrat.getCompagnieAssurance().getNom();
+                throw new BadRequestException("Tarif RC manquant"
+                        + (hasText(plate) ? " pour " + plate : "")
+                        + (usage != null ? " (usage " + usage.getCode() + ")" : "")
+                        + (hasText(company) ? " chez " + company : "")
+                        + ". Vérifiez les critères du véhicule et la période du tarif.");
             }
             return primeRc;
         }

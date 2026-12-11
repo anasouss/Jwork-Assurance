@@ -15,6 +15,7 @@ import com.assurance.entity.Usage;
 import com.assurance.entity.Vehicule;
 import com.assurance.enums.ModeTarificationGarantie;
 import com.assurance.enums.RoleClientContrat;
+import com.assurance.exception.BadRequestException;
 import com.assurance.repository.CapitalResponsabiliteCivileRepository;
 import com.assurance.repository.CompagnieGarantieRepository;
 import com.assurance.repository.LigneGrilleTarifaireRepository;
@@ -27,12 +28,12 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
-import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 @Service
@@ -375,16 +376,7 @@ public class CalculGarantieService {
         if (vehicule == null || vehicule.getUsage() == null) {
             return null;
         }
-        List<TarifUsage> tarifs = tarifUsageRepository.findByUsage_IdAndActifTrue(vehicule.getUsage().getId());
-        Optional<TarifUsage> exact = tarifs.stream().filter(tarif -> tarif.hasRateFor(companyId, date))
-                .filter(tarif -> matchesVehicule(tarif, vehicule)).findFirst();
-        if (exact.isPresent()) {
-            return exact.get();
-        }
-        if (Boolean.TRUE.equals(vehicule.getUsage().getByCategorieTransport())) {
-            return null;
-        }
-        return tarifs.size() == 1 && tarifs.get(0).hasRateFor(companyId, date) ? tarifs.get(0) : null;
+        return findMatchingUsageTariff(vehicule.getUsage(), companyId, date, tarif -> matchesVehicule(tarif, vehicule));
     }
 
     private LocalDate resolveTarifReferenceDate(Contrat contrat, LocalDate itemDateEffet) {
@@ -401,13 +393,20 @@ public class CalculGarantieService {
         if (remorque == null || remorque.getUsage() == null) {
             return null;
         }
-        List<TarifUsage> tarifs = tarifUsageRepository.findByUsage_IdAndActifTrue(remorque.getUsage().getId());
-        Optional<TarifUsage> exact = tarifs.stream().filter(tarif -> tarif.hasRateFor(companyId, date))
-                .filter(tarif -> matchesRemorque(tarif, remorque)).findFirst();
-        if (exact.isPresent()) {
-            return exact.get();
+        return findMatchingUsageTariff(remorque.getUsage(), companyId, date, tarif -> matchesRemorque(tarif, remorque));
+    }
+
+    private TarifUsage findMatchingUsageTariff(Usage usage, Long companyId, LocalDate date, Predicate<TarifUsage> matchesTarget) {
+        var matches = tarifUsageRepository.findByUsage_IdAndActifTrue(usage.getId()).stream()
+                .filter(tarif -> tarif.hasRateFor(companyId, date))
+                .filter(matchesTarget)
+                .limit(2)
+                .toList();
+        if (matches.size() > 1) {
+            throw new BadRequestException("Plusieurs tarifs RC correspondent à la cible pour l'usage "
+                    + usage.getCode() + ". Corrigez les critères qui se chevauchent dans les tarifs par usage.");
         }
-        return tarifs.size() == 1 && tarifs.get(0).hasRateFor(companyId, date) ? tarifs.get(0) : null;
+        return matches.isEmpty() ? null : matches.get(0);
     }
 
     private boolean matchesVehicule(TarifUsage tarif, Vehicule vehicule) {

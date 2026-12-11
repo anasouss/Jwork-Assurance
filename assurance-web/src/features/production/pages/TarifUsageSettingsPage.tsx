@@ -282,12 +282,16 @@ export default function TarifUsageSettingsPage() {
 
       <Dialog open={tarifDialogOpen} onOpenChange={(open) => { setTarifDialogOpen(open); if (!open) setEditing(null); }}>
         <DialogContent className="max-h-[90dvh] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden sm:max-w-[min(80rem,calc(100%_-_2rem))]">
-          <DialogHeader>
+          <DialogHeader className="flex-row flex-wrap items-center justify-between gap-x-4 pr-8 text-left">
             <DialogTitle>{editing ? "Modifier le tarif par usage" : "Ajouter un tarif par usage"}</DialogTitle>
+            <label className="inline-flex items-center gap-2 text-sm">
+              <Checkbox checked={payload.actif !== false} onCheckedChange={(checked) => update({ actif: checked === true })} />
+              Actif
+            </label>
             <DialogDescription className="sr-only">Critères du véhicule et tarifs par compagnie.</DialogDescription>
           </DialogHeader>
           <div className="min-h-0 space-y-4 overflow-y-auto p-1">
-          <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-4 min-[1120px]:grid-cols-5">
+          <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Field label="Usage" required>
               <Select
                 value={payload.usageId || "__none"}
@@ -377,7 +381,6 @@ export default function TarifUsageSettingsPage() {
                 </Select>
               </Field>
             ) : null}
-            <Flag label="Actif" checked={payload.actif} onChange={(value) => update({ actif: value })} />
           </div>
           <CompanyRatesEditor rates={payload.rates} companies={compagnies.data ?? []}
             onChange={(rates) => update({ rates })} />
@@ -857,15 +860,6 @@ function MoneyField({ label, value, onChange, required }: { label: string; value
   );
 }
 
-function Flag({ label, checked, onChange }: { label: string; checked?: boolean; onChange: (checked: boolean) => void }) {
-  return (
-    <label className="flex min-h-10 items-center gap-2 rounded-md border border-slate-300 bg-slate-50/70 px-3 text-sm dark:border-slate-600 dark:bg-slate-900">
-      <Checkbox checked={Boolean(checked)} onCheckedChange={(value) => onChange(Boolean(value))} />
-      <span>{label}</span>
-    </label>
-  );
-}
-
 function useReference(path: string) {
   return useQuery({
     queryKey: ["referentiel", path],
@@ -895,8 +889,8 @@ function CompanyRatesEditor({ rates, companies, onChange }: {
         </Button>
       </div>
       {rates.map((rate) => (
-        <div key={rate.id} className="flex items-start gap-2 border-b pb-3 min-[1120px]:items-end">
-          <div className="grid min-w-0 flex-1 items-end gap-3 sm:grid-cols-2 md:grid-cols-3 min-[1120px]:grid-cols-[minmax(13rem,1.15fr)_minmax(11rem,1.5fr)_minmax(7rem,0.7fr)_minmax(7.5rem,0.7fr)_minmax(9.25rem,0.85fr)_minmax(9.25rem,0.85fr)]">
+        <div key={rate.id} className="flex items-start gap-2 border-b pb-3 min-[70rem]:items-end">
+          <div className="grid min-w-0 flex-1 items-end gap-3 sm:max-md:grid-cols-2 md:max-[70rem]:grid-cols-3 min-[70rem]:grid-cols-[minmax(13rem,1.15fr)_minmax(11rem,1.5fr)_minmax(7rem,0.7fr)_minmax(7.5rem,0.7fr)_minmax(9.25rem,0.85fr)_minmax(9.25rem,0.85fr)]">
             <div className="min-w-0">
               <Field label="Périmètre">
                 <Select value={rate.scope} onValueChange={(scope: TarifRow["scope"]) => updateRate(rate.id, { scope })}>
@@ -914,7 +908,7 @@ function CompanyRatesEditor({ rates, companies, onChange }: {
                   <CompanySelect companies={companies} value={rate.compagnieIds} onChange={(compagnieIds) => updateRate(rate.id, { compagnieIds })} />
                 </Field>
               </div>
-            ) : <div aria-hidden="true" className="hidden min-[1120px]:block" />}
+            ) : <div aria-hidden="true" className="max-[70rem]:hidden" />}
             <div className="min-w-0">
               <MoneyField label="Prime nette" required value={rate.primeNette} onChange={(primeNette) => updateRate(rate.id, { primeNette })} />
             </div>
@@ -932,7 +926,7 @@ function CompanyRatesEditor({ rates, companies, onChange }: {
               </>
             ) : null}
           </div>
-          <Button type="button" variant="ghost" size="icon" className="mt-6 shrink-0 min-[1120px]:mt-0" aria-label="Retirer ce tarif" title="Retirer ce tarif"
+          <Button type="button" variant="ghost" size="icon" className="shrink-0 max-[70rem]:mt-6" aria-label="Retirer ce tarif" title="Retirer ce tarif"
             onClick={() => onChange(rates.filter(({ id }) => id !== rate.id))}>
             <Trash2 className="size-4" />
           </Button>

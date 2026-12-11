@@ -28,6 +28,9 @@ import { cn } from "@/lib/utils";
 import { money, numberValue, range, text, toNumber } from "../utils/format";
 import type { BulkUpdateTarifUsageRequest, ReferenceOption, TarifUsageAdjustment, UpsertTarifUsageCompagnie, UpsertTarifUsageRequest } from "../types";
 
+type TarifRow = UpsertTarifUsageCompagnie & { id: string; scope: "all" | "companies" };
+type TarifForm = Omit<UpsertTarifUsageRequest, "primeNette" | "primeParPlace" | "tarifsCompagnies"> & { rates: TarifRow[] };
+
 export default function TarifUsageSettingsPage() {
   const queryClient = useQueryClient();
   const [filterCompanyId, setFilterCompanyId] = useState("");
@@ -46,7 +49,7 @@ export default function TarifUsageSettingsPage() {
   const carburants = useReference("carburants");
   const sousClasses = useReference("sous-classes");
   const [editing, setEditing] = useState<ReferenceOption | null>(null);
-  const [payload, setPayload] = useState<UpsertTarifUsageRequest>(emptyTarifUsage());
+  const [payload, setPayload] = useState<TarifForm>(emptyTarifUsage);
   const [filterUsageId, setFilterUsageId] = useState("");
   const [tarifDialogOpen, setTarifDialogOpen] = useState(false);
   const [bulkDialogOpen, setBulkDialogOpen] = useState(false);
@@ -149,7 +152,7 @@ export default function TarifUsageSettingsPage() {
     onError: showError,
   });
 
-  const update = (patch: Partial<UpsertTarifUsageRequest>) => setPayload((current) => ({ ...current, ...patch }));
+  const update = (patch: Partial<TarifForm>) => setPayload((current) => ({ ...current, ...patch }));
 
   return (
     <div className="grid gap-4">
@@ -280,8 +283,8 @@ export default function TarifUsageSettingsPage() {
       <Dialog open={tarifDialogOpen} onOpenChange={(open) => { setTarifDialogOpen(open); if (!open) setEditing(null); }}>
         <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-5xl">
           <DialogHeader>
-            <DialogTitle>{editing ? "Modifier tarif usage" : "Ajouter tarif usage"}</DialogTitle>
-            <DialogDescription>Les champs visibles dépendent du paramétrage de l'usage sélectionné.</DialogDescription>
+            <DialogTitle>{editing ? "Modifier le tarif par usage" : "Ajouter un tarif par usage"}</DialogTitle>
+            <DialogDescription className="sr-only">Critères du véhicule et tarifs par compagnie.</DialogDescription>
           </DialogHeader>
           <div className="grid gap-3 lg:grid-cols-4">
             <Field label="Usage" required>
@@ -373,12 +376,10 @@ export default function TarifUsageSettingsPage() {
                 </Select>
               </Field>
             ) : null}
-            <MoneyField label="Prime nette (toutes les compagnies)" value={payload.primeNette} onChange={(value) => update({ primeNette: value })} />
-            <MoneyField label="Prime par place (toutes les compagnies)" value={payload.primeParPlace} onChange={(value) => update({ primeParPlace: value })} />
             <Flag label="Actif" checked={payload.actif} onChange={(value) => update({ actif: value })} />
           </div>
-          <CompanyRatesEditor rates={payload.tarifsCompagnies ?? []} companies={compagnies.data ?? []}
-            onChange={(tarifsCompagnies) => update({ tarifsCompagnies })} />
+          <CompanyRatesEditor rates={payload.rates} companies={compagnies.data ?? []}
+            onChange={(rates) => update({ rates })} />
           <DialogFooter>
             <div className="flex items-end gap-2">
               <PermissionButton permission={editing ? "tarif-usage:update" : "tarif-usage:create"}
@@ -872,36 +873,65 @@ function useReference(path: string) {
 }
 
 function CompanyRatesEditor({ rates, companies, onChange }: {
-  rates: UpsertTarifUsageCompagnie[];
+  rates: TarifRow[];
   companies: ReferenceOption[];
-  onChange: (rates: UpsertTarifUsageCompagnie[]) => void;
+  onChange: (rates: TarifRow[]) => void;
 }) {
-  function updateRate(index: number, patch: Partial<UpsertTarifUsageCompagnie>) {
-    onChange(rates.map((rate, i) => i === index ? { ...rate, ...patch } : rate));
+  const sharedRate = rates.find((rate) => rate.scope === "all");
+
+  function updateRate(id: string, patch: Partial<TarifRow>) {
+    onChange(rates.map((rate) => rate.id === id ? { ...rate, ...patch } : rate));
   }
 
   return (
     <section className="space-y-3 border-t pt-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold">Tarifs par compagnie</h3>
+        <h3 className="text-sm font-semibold">Tarifs</h3>
         <Button type="button" variant="outline" size="sm"
-          onClick={() => onChange([...rates, { compagnieIds: [], dateDebut: toDateOnly(new Date())! }])}>
-          <Plus className="size-4" /> Ajouter un tarif compagnie
+          onClick={() => onChange([...rates, newTarifRow(rates.length ? "companies" : "all")])}>
+          <Plus className="size-4" /> Ajouter un tarif
         </Button>
       </div>
-      {rates.map((rate, index) => (
-        <div key={index} className="grid items-end gap-3 border-b pb-3 sm:grid-cols-2 lg:grid-cols-[2fr_repeat(4,minmax(0,1fr))_auto]">
-          <div className="min-w-0">
-            <Field label="Compagnies" required>
-              <CompanySelect companies={companies} value={rate.compagnieIds} onChange={(compagnieIds) => updateRate(index, { compagnieIds })} />
-            </Field>
+      {rates.map((rate) => (
+        <div key={rate.id} className="flex items-start gap-2 border-b pb-3">
+          <div className="grid min-w-0 flex-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-12">
+            <div className="min-w-0 lg:col-span-6">
+              <Field label="Périmètre">
+                <Select value={rate.scope} onValueChange={(scope: TarifRow["scope"]) => updateRate(rate.id, { scope })}>
+                  <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all" disabled={Boolean(sharedRate && sharedRate.id !== rate.id)}>Toutes les compagnies</SelectItem>
+                    <SelectItem value="companies">Compagnies sélectionnées</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Field>
+            </div>
+            {rate.scope === "companies" ? (
+              <div className="min-w-0 lg:col-span-6">
+                <Field label="Compagnies" required>
+                  <CompanySelect companies={companies} value={rate.compagnieIds} onChange={(compagnieIds) => updateRate(rate.id, { compagnieIds })} />
+                </Field>
+              </div>
+            ) : null}
+            <div className="lg:col-span-3">
+              <MoneyField label="Prime nette" required value={rate.primeNette} onChange={(primeNette) => updateRate(rate.id, { primeNette })} />
+            </div>
+            <div className="lg:col-span-3">
+              <MoneyField label="Prime par place" value={rate.primeParPlace} onChange={(primeParPlace) => updateRate(rate.id, { primeParPlace })} />
+            </div>
+            {rate.scope === "companies" ? (
+              <>
+                <div className="min-w-0 lg:col-span-3">
+                  <DateField label="Début" required value={rate.dateDebut} onChange={(dateDebut) => updateRate(rate.id, { dateDebut })} />
+                </div>
+                <div className="min-w-0 lg:col-span-3">
+                  <DateField label="Fin" value={rate.dateFin} minDate={isoDate(rate.dateDebut)} onChange={(dateFin) => updateRate(rate.id, { dateFin })} />
+                </div>
+              </>
+            ) : null}
           </div>
-          <DateField label="Début" required value={rate.dateDebut} onChange={(dateDebut) => updateRate(index, { dateDebut })} />
-          <DateField label="Fin" value={rate.dateFin} minDate={isoDate(rate.dateDebut)} onChange={(dateFin) => updateRate(index, { dateFin })} />
-          <MoneyField label="Prime nette" required value={rate.primeNette} onChange={(primeNette) => updateRate(index, { primeNette })} />
-          <MoneyField label="Prime par place" value={rate.primeParPlace} onChange={(primeParPlace) => updateRate(index, { primeParPlace })} />
-          <Button type="button" variant="ghost" size="icon" aria-label="Retirer ce tarif compagnie" title="Retirer ce tarif compagnie"
-            onClick={() => onChange(rates.filter((_, i) => i !== index))}>
+          <Button type="button" variant="ghost" size="icon" className="mt-6 shrink-0" aria-label="Retirer ce tarif" title="Retirer ce tarif"
+            onClick={() => onChange(rates.filter(({ id }) => id !== rate.id))}>
             <Trash2 className="size-4" />
           </Button>
         </div>
@@ -1005,7 +1035,7 @@ function ReferenceMultiSelect({
 
 function saveTarif(
   editing: ReferenceOption | null,
-  payload: UpsertTarifUsageRequest,
+  payload: TarifForm,
   sousClasseRequired: boolean,
   carburantRequired: boolean,
   mutate: (variables: { id?: string; value: UpsertTarifUsageRequest }) => void
@@ -1018,7 +1048,15 @@ function saveTarif(
     toast.error("Au moins un carburant est obligatoire pour cet usage");
     return;
   }
-  const parsed = tarifUsageSchema.safeParse(cleanPayload(payload));
+  if (!payload.rates.length) {
+    toast.error("Ajoutez au moins un tarif.");
+    return;
+  }
+  if (payload.rates.some((rate) => rate.primeNette == null)) {
+    toast.error("Renseignez la prime nette de chaque tarif.");
+    return;
+  }
+  const parsed = tarifUsageSchema.safeParse(tarifRequest(payload));
   if (!parsed.success) {
     toast.error(parsed.error.issues[0]?.message ?? "Formulaire incomplet");
     return;
@@ -1026,11 +1064,15 @@ function saveTarif(
   mutate({ id: editing?.id, value: parsed.data });
 }
 
-function emptyTarifUsage(): UpsertTarifUsageRequest {
-  return { usageId: "", actif: true };
+function newTarifRow(scope: TarifRow["scope"], values?: Partial<UpsertTarifUsageCompagnie>): TarifRow {
+  return { id: crypto.randomUUID(), scope, compagnieIds: [], dateDebut: toDateOnly(new Date())!, ...values };
 }
 
-function tarifPayload(tarif: ReferenceOption): UpsertTarifUsageRequest {
+function emptyTarifUsage(): TarifForm {
+  return { usageId: "", actif: true, rates: [newTarifRow("all")] };
+}
+
+function tarifPayload(tarif: ReferenceOption): TarifForm {
   const grouped = new Map<string, UpsertTarifUsageCompagnie>();
   for (const rate of tarif.tarifsCompagnies ?? []) {
     const key = JSON.stringify([rate.dateDebut, rate.dateFin ?? null, rate.primeNette, rate.primeParPlace ?? null]);
@@ -1041,6 +1083,11 @@ function tarifPayload(tarif: ReferenceOption): UpsertTarifUsageRequest {
       grouped.set(key, group);
     }
     group.compagnieIds.push(rate.compagnieAssuranceId);
+  }
+  const rates = Array.from(grouped.values(), (rate) => newTarifRow("companies", rate));
+  const primeNette = toNumber(tarif.primeNetteInitiale);
+  if (primeNette !== undefined) {
+    rates.unshift(newTarifRow("all", { primeNette, primeParPlace: toNumber(tarif.primeParPlace) }));
   }
   return {
     usageId: String(tarif.usageId ?? ""),
@@ -1053,21 +1100,25 @@ function tarifPayload(tarif: ReferenceOption): UpsertTarifUsageRequest {
     ptcMax: toNumber(tarif.ptcMax),
     sousClasseId: String(tarif.sousClasseId ?? ""),
     carburantIds: Array.isArray(tarif.carburantIds) ? tarif.carburantIds.map(String) : [],
-    primeNette: toNumber(tarif.primeNetteInitiale),
-    primeParPlace: toNumber(tarif.primeParPlace),
-    tarifsCompagnies: Array.from(grouped.values()),
+    rates,
     actif: tarif.actif !== false,
   };
 }
 
-function cleanPayload(payload: UpsertTarifUsageRequest): UpsertTarifUsageRequest {
+function tarifRequest({ rates, ...payload }: TarifForm): UpsertTarifUsageRequest {
+  const sharedRate = rates.find((rate) => rate.scope === "all");
   return {
     ...payload,
     categorieTransportId: payload.categorieTransportId || undefined,
     carburantIds: payload.carburantIds?.length ? payload.carburantIds : undefined,
     sousClasseId: payload.sousClasseId || undefined,
-    primeParPlace: payload.primeNette === undefined ? undefined : payload.primeParPlace,
-    tarifsCompagnies: (payload.tarifsCompagnies ?? []).map((rate) => ({ ...rate, dateFin: rate.dateFin || undefined })),
+    primeNette: sharedRate?.primeNette,
+    primeParPlace: sharedRate?.primeParPlace,
+    tarifsCompagnies: rates.filter((rate) => rate.scope === "companies").map(
+      ({ compagnieIds, dateDebut, dateFin, primeNette, primeParPlace }) => ({
+        compagnieIds, dateDebut, dateFin: dateFin || undefined, primeNette, primeParPlace,
+      }),
+    ),
   };
 }
 

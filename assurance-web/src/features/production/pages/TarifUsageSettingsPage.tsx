@@ -29,11 +29,8 @@ import { cn } from "@/lib/utils";
 import { money, numberValue, range, text, toNumber } from "../utils/format";
 import type { BulkUpdateTarifUsageRequest, ReferenceOption, TarifUsageAdjustment, UpsertTarifUsageCompagnie, UpsertTarifUsageRequest } from "../types";
 
-type TarifAmounts = Pick<UpsertTarifUsageCompagnie, "primeNette" | "primeParPlace">;
-type TarifRow = TarifAmounts & { id: string; compagnieIds: string[] };
-type TarifPeriod = Pick<UpsertTarifUsageCompagnie, "dateDebut" | "dateFin"> & { id: string; rows: TarifRow[] };
-type TarifSchedule = { sharedRate?: TarifAmounts; periods: TarifPeriod[] };
-type TarifForm = Omit<UpsertTarifUsageRequest, "primeNette" | "primeParPlace" | "tarifsCompagnies"> & TarifSchedule;
+type TarifRow = UpsertTarifUsageCompagnie & { id: string; scope: "all" | "companies" };
+type TarifForm = Omit<UpsertTarifUsageRequest, "primeNette" | "primeParPlace" | "tarifsCompagnies"> & { rates: TarifRow[] };
 type TarifSave = { id?: string; value: UpsertTarifUsageRequest };
 
 export default function TarifUsageSettingsPage() {
@@ -55,7 +52,6 @@ export default function TarifUsageSettingsPage() {
   const sousClasses = useReference("sous-classes");
   const [editing, setEditing] = useState<ReferenceOption | null>(null);
   const [payload, setPayload] = useState<TarifForm>(emptyTarifUsage);
-  const [activePeriodId, setActivePeriodId] = useState<string>();
   const [filterUsageId, setFilterUsageId] = useState("");
   const [tarifDialogOpen, setTarifDialogOpen] = useState(false);
   const [coverageConfirmation, setCoverageConfirmation] = useState<{ request: TarifSave; companies: ReferenceOption[] }>();
@@ -79,12 +75,11 @@ export default function TarifUsageSettingsPage() {
     dateDebut: toDateOnly(new Date())!,
   });
   const selectedUsage = usages.data?.find((usage) => usage.id === payload.usageId);
-  const activePeriod = payload.periods.find((period) => period.id === activePeriodId) ?? payload.periods[0];
   const activeCompanies = (compagnies.data ?? []).filter((company) => company.actif !== false);
-  const companyRates = useMemo(() => datedTariffRows(payload.periods), [payload.periods]);
-  const targetedCompanies = new Set(companyRates.flatMap((row) => row.compagnieIds));
-  const missingCompanies = payload.sharedRate ? [] : activeCompanies.filter((company) => !targetedCompanies.has(company.id));
-  const rateConflicts = useMemo(() => findRateConflicts(companyRates), [companyRates]);
+  const targetedCompanies = new Set(payload.rates.flatMap((row) => row.compagnieIds));
+  const hasSharedRate = payload.rates.some((row) => row.scope === "all");
+  const missingCompanies = hasSharedRate ? [] : activeCompanies.filter((company) => !targetedCompanies.has(company.id));
+  const rateConflicts = useMemo(() => findRateConflicts(payload.rates), [payload.rates]);
   const filteredTarifs = useMemo(
     () => (tarifs.data ?? []).filter((tarif) => !filterUsageId || tarif.usageId === filterUsageId),
     [filterUsageId, tarifs.data]
@@ -100,7 +95,6 @@ export default function TarifUsageSettingsPage() {
 
   useEffect(() => {
     setPayload(editing ? tarifPayload(editing) : emptyTarifUsage());
-    setActivePeriodId(undefined);
   }, [editing]);
 
   useEffect(() => {
@@ -316,8 +310,7 @@ export default function TarifUsageSettingsPage() {
             <DialogDescription className="sr-only">Critères du véhicule et tarifs par compagnie.</DialogDescription>
           </DialogHeader>
           <div className="min-h-0 space-y-4 overflow-y-auto p-1">
-          <div className={cn("grid items-end gap-3 sm:grid-cols-2",
-            activePeriod ? "min-[56rem]:grid-cols-3 min-[70rem]:grid-cols-6" : "lg:grid-cols-4")}>
+          <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Field label="Usage" required>
               <Select
                 value={payload.usageId || "__none"}
@@ -407,20 +400,10 @@ export default function TarifUsageSettingsPage() {
                 </Select>
               </Field>
             ) : null}
-            {activePeriod ? (
-              <Fragment key={activePeriod.id}>
-                <DateField label="Début" required value={activePeriod.dateDebut}
-                  onChange={(dateDebut) => update({ periods: payload.periods.map((period) =>
-                    period.id === activePeriod.id ? { ...period, dateDebut } : period) })} />
-                <DateField label="Fin" value={activePeriod.dateFin} minDate={isoDate(activePeriod.dateDebut)}
-                  onChange={(dateFin) => update({ periods: payload.periods.map((period) =>
-                    period.id === activePeriod.id ? { ...period, dateFin } : period) })} />
-              </Fragment>
-            ) : null}
           </div>
-          <CompanyRatesEditor schedule={payload} companies={compagnies.data ?? []} missingCompanies={missingCompanies}
+          <CompanyRatesEditor rates={payload.rates} companies={compagnies.data ?? []} missingCompanies={missingCompanies}
             activeCompanyCount={activeCompanies.length} conflicts={rateConflicts}
-            activePeriod={activePeriod} onPeriodSelect={setActivePeriodId} onChange={update} />
+            onChange={(rates) => update({ rates })} />
           {compagnies.isError ? <p role="alert" className="text-sm text-destructive">Impossible de charger les compagnies.</p> : null}
           </div>
           <DialogFooter>
@@ -432,8 +415,7 @@ export default function TarifUsageSettingsPage() {
                   payload,
                   Boolean(selectedUsage?.bySousClasse),
                   Boolean(selectedUsage?.byCarburant),
-                  confirmCoverageChange,
-                  setActivePeriodId
+                  confirmCoverageChange
                 )}
               >
                 <Plus className="size-4" />
@@ -930,17 +912,13 @@ function useReference(path: string) {
   });
 }
 
-type DatedTariffRow = TarifRow & Pick<TarifPeriod, "dateDebut" | "dateFin"> & { period: number };
-type RateConflict = { first: DatedTariffRow; second: DatedTariffRow; companyIds: string[] };
+const tariffColumns = "min-[70rem]:grid-cols-[minmax(14rem,2fr)_minmax(7rem,1fr)_minmax(8rem,1fr)_minmax(9.25rem,1fr)_minmax(9.25rem,1fr)]";
 
-function datedTariffRows(periods: TarifPeriod[]): DatedTariffRow[] {
-  return periods.flatMap(({ rows, dateDebut, dateFin }, index) =>
-    rows.map((row) => ({ ...row, dateDebut, dateFin, period: index + 1 })));
-}
+type RateConflict = { first: number; second: number; companyIds: string[] };
 
-function findRateConflicts(rates: DatedTariffRow[]): RateConflict[] {
+function findRateConflicts(rates: TarifRow[]): RateConflict[] {
   const conflicts: RateConflict[] = [];
-  const validPeriod = (rate: DatedTariffRow) => rate.dateDebut
+  const validPeriod = (rate: TarifRow) => rate.scope === "companies" && rate.dateDebut
     && (!rate.dateFin || rate.dateFin >= rate.dateDebut);
 
   for (const [second, current] of rates.entries()) {
@@ -952,167 +930,107 @@ function findRateConflicts(rates: DatedTariffRow[]): RateConflict[] {
         || (current.dateFin && current.dateFin < previous.dateDebut)) continue;
 
       const companyIds = current.compagnieIds.filter((id) => previous.compagnieIds.includes(id));
-      if (companyIds.length > 0) conflicts.push({ first: previous, second: current, companyIds });
+      if (companyIds.length > 0) conflicts.push({ first, second, companyIds });
     }
   }
 
   return conflicts;
 }
 
-function CompanyRatesEditor({ schedule, companies, missingCompanies, activeCompanyCount, conflicts, activePeriod, onPeriodSelect, onChange }: {
-  schedule: TarifSchedule;
+function CompanyRatesEditor({ rates, companies, missingCompanies, activeCompanyCount, conflicts, onChange }: {
+  rates: TarifRow[];
   companies: ReferenceOption[];
   missingCompanies: ReferenceOption[];
   activeCompanyCount: number;
   conflicts: RateConflict[];
-  activePeriod?: TarifPeriod;
-  onPeriodSelect: (id: string | undefined) => void;
-  onChange: (patch: Partial<TarifSchedule>) => void;
+  onChange: (rates: TarifRow[]) => void;
 }) {
-  const { sharedRate, periods } = schedule;
-  const conflictingRows = new Set(conflicts.flatMap(({ first, second }) => [first.id, second.id]));
+  const sharedRate = rates.find((rate) => rate.scope === "all");
+  const conflictingRows = new Set(conflicts.flatMap(({ first, second }) => [first, second]));
   const companyNames = new Map(companies.map((company) => [company.id, company.libelle]));
 
-  function updatePeriod(id: string, patch: Partial<TarifPeriod>) {
-    onChange({ periods: periods.map((period) => period.id === id ? { ...period, ...patch } : period) });
+  function updateRate(id: string, patch: Partial<TarifRow>) {
+    onChange(rates.map((rate) => rate.id === id ? { ...rate, ...patch } : rate));
   }
 
-  function addPeriod(rows?: TarifRow[]) {
-    const period = newTarifPeriod(rows);
-    onChange({ periods: [...periods, period] });
-    onPeriodSelect(period.id);
-  }
-
-  function removePeriod(id: string) {
-    const index = periods.findIndex((period) => period.id === id);
-    const remaining = periods.filter((period) => period.id !== id);
-    onChange({ periods: remaining });
-    onPeriodSelect(remaining[Math.min(index, remaining.length - 1)]?.id);
-  }
-
-  function addRemainingCompanies(period?: TarifPeriod) {
+  function addRemainingCompanies() {
     const compagnieIds = missingCompanies.map((company) => company.id);
-    if (!period) {
-      addPeriod([newTarifRow({ compagnieIds })]);
+    const emptyRow = rates.find((rate) => rate.scope === "companies" && rate.compagnieIds.length === 0
+      && rate.primeNette == null && rate.primeParPlace == null);
+    if (emptyRow) {
+      updateRate(emptyRow.id, { compagnieIds });
       return;
     }
-    const emptyRow = period.rows.find((row) => row.compagnieIds.length === 0
-      && row.primeNette == null && row.primeParPlace == null);
-    updatePeriod(period.id, { rows: emptyRow
-      ? period.rows.map((row) => row.id === emptyRow.id ? { ...row, compagnieIds } : row)
-      : [...period.rows, newTarifRow({ compagnieIds })] });
-  }
-
-  function addSharedRate() {
-    const first = periods[0];
-    const row = first?.rows[0];
-    const isEmptyStarter = periods.length === 1 && first.rows.length === 1 && row
-      && first.dateDebut === toDateOnly(new Date()) && !first.dateFin
-      && row.compagnieIds.length === 0 && row.primeNette == null && row.primeParPlace == null;
-    onChange({ sharedRate: {}, periods: isEmptyStarter ? [] : periods });
+    onChange([...rates, newTarifRow("companies", { compagnieIds })]);
   }
 
   return (
     <section className="space-y-3 border-t pt-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold">Tarifs</h3>
-        <div className="flex flex-wrap gap-2">
-          {!sharedRate ? (
-            <Button type="button" variant="outline" size="sm" onClick={addSharedRate}>
-              <Plus className="size-4" /> Tarif toutes compagnies
-            </Button>
-          ) : null}
-          <Button type="button" variant="outline" size="sm" onClick={() => addPeriod()}>
-            <Plus className="size-4" /> Ajouter une période
-          </Button>
-        </div>
+        <Button type="button" variant="outline" size="sm"
+          onClick={() => onChange([...rates, newTarifRow("companies")])}>
+          <Plus className="size-4" /> Ajouter un tarif
+        </Button>
       </div>
-      {sharedRate ? (
-        <div className="flex items-end gap-2 border-b pb-3">
-          <div className="grid min-w-0 flex-1 items-end gap-3 sm:grid-cols-3">
-            <h4 className="self-center text-sm font-semibold">Toutes les compagnies</h4>
-            <MoneyField label="Prime nette" required value={sharedRate.primeNette}
-              onChange={(primeNette) => onChange({ sharedRate: { ...sharedRate, primeNette } })} />
-            <MoneyField label="Prime par place" value={sharedRate.primeParPlace}
-              onChange={(primeParPlace) => onChange({ sharedRate: { ...sharedRate, primeParPlace } })} />
+      {rates.length > 0 ? (
+        <div aria-hidden="true" className={cn("mr-11 hidden gap-3 text-sm font-medium min-[70rem]:grid", tariffColumns)}>
+          <span>Compagnies <span className="text-red-500">*</span></span>
+          <span>Prime nette <span className="text-red-500">*</span></span>
+          <span>Prime par place</span>
+          <span>Début</span>
+          <span>Fin</span>
+        </div>
+      ) : null}
+      {rates.map((rate, index) => (
+        <div key={rate.id} className={cn("flex items-start gap-2 border-b pb-3 min-[70rem]:items-end",
+          conflictingRows.has(index) && "border-destructive/60")}>
+          <div className={cn("grid min-w-0 flex-1 items-end gap-3 sm:max-md:grid-cols-2 md:max-[70rem]:grid-cols-3",
+            "min-[70rem]:[&>div>label>span:first-child]:sr-only", tariffColumns)}>
+            <div className="min-w-0">
+              <Field label="Compagnies" required>
+                <CompanySelect companies={companies}
+                  value={rate.scope === "all" ? [] : rate.compagnieIds.length ? rate.compagnieIds : undefined}
+                  allDisabled={Boolean(sharedRate && sharedRate.id !== rate.id)}
+                  onChange={(ids) => updateRate(rate.id, {
+                    scope: ids?.length === 0 ? "all" : "companies",
+                    compagnieIds: ids ?? [],
+                  })} />
+              </Field>
+            </div>
+            <div className="min-w-0">
+              <MoneyField label="Prime nette" required value={rate.primeNette} onChange={(primeNette) => updateRate(rate.id, { primeNette })} />
+            </div>
+            <div className="min-w-0">
+              <MoneyField label="Prime par place" value={rate.primeParPlace} onChange={(primeParPlace) => updateRate(rate.id, { primeParPlace })} />
+            </div>
+            {rate.scope === "companies" && rate.compagnieIds.length > 0 ? (
+              <>
+                <div className="min-w-0">
+                  <DateField label="Début" required value={rate.dateDebut} onChange={(dateDebut) => updateRate(rate.id, { dateDebut })} />
+                </div>
+                <div className="min-w-0">
+                  <DateField label="Fin" value={rate.dateFin} minDate={isoDate(rate.dateDebut)} onChange={(dateFin) => updateRate(rate.id, { dateFin })} />
+                </div>
+              </>
+            ) : (
+              <>
+                <span aria-hidden="true" className="hidden h-9 items-center text-muted-foreground min-[70rem]:flex">-</span>
+                <span aria-hidden="true" className="hidden h-9 items-center text-muted-foreground min-[70rem]:flex">-</span>
+              </>
+            )}
           </div>
-          <Button type="button" variant="ghost" size="icon" className="shrink-0" aria-label="Retirer le tarif toutes compagnies"
-            title="Retirer le tarif toutes compagnies" onClick={() => onChange({ sharedRate: undefined })}>
+          <Button type="button" variant="ghost" size="icon" className="shrink-0 max-[70rem]:mt-6" aria-label="Retirer ce tarif" title="Retirer ce tarif"
+            onClick={() => onChange(rates.filter(({ id }) => id !== rate.id))}>
             <Trash2 className="size-4" />
           </Button>
         </div>
-      ) : null}
-      {activePeriod ? (
-        <section className="space-y-3 border-b pb-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            {periods.length > 1 ? (
-              <Select value={activePeriod.id} onValueChange={onPeriodSelect}>
-                <SelectTrigger className="w-auto min-w-0 max-w-full" aria-label="Période affichée">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {periods.map((period, index) => (
-                    <SelectItem key={period.id} value={period.id}>
-                      Période {index + 1}{period.dateDebut ? ` · ${formatIsoDate(period.dateDebut)}` : ""}
-                      {period.dateFin ? ` au ${formatIsoDate(period.dateFin)}` : ""}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            ) : <h4 className="text-sm font-semibold">Tarifs par compagnie</h4>}
-            <Button type="button" variant="ghost" size="icon" aria-label="Retirer la période affichée"
-              title="Retirer la période affichée" onClick={() => removePeriod(activePeriod.id)}>
-              <Trash2 className="size-4" />
-            </Button>
-          </div>
-          {activePeriod.rows.length > 0 ? (
-            <div aria-hidden="true" className="mr-11 hidden grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)] gap-3 text-sm font-medium md:grid">
-              <span>Compagnies <span className="text-red-500">*</span></span>
-              <span>Prime nette <span className="text-red-500">*</span></span>
-              <span>Prime par place</span>
-            </div>
-          ) : null}
-          {activePeriod.rows.map((row) => {
-            const updateRow = (patch: Partial<TarifRow>) =>
-              updatePeriod(activePeriod.id, { rows: activePeriod.rows.map((current) => current.id === row.id ? { ...current, ...patch } : current) });
-            return (
-              <div key={row.id} className={cn("flex items-start gap-2 md:items-end",
-                conflictingRows.has(row.id) && "rounded-sm outline outline-1 outline-destructive/60")}>
-                <div className="grid min-w-0 flex-1 items-end gap-3 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)] md:[&>label>span:first-child]:sr-only">
-                  <Field label="Compagnies" required>
-                    <CompanySelect companies={companies} value={row.compagnieIds.length ? row.compagnieIds : undefined}
-                      allowAll={false} onChange={(ids) => updateRow({ compagnieIds: ids ?? [] })} />
-                  </Field>
-                  <MoneyField label="Prime nette" required value={row.primeNette} onChange={(primeNette) => updateRow({ primeNette })} />
-                  <MoneyField label="Prime par place" value={row.primeParPlace} onChange={(primeParPlace) => updateRow({ primeParPlace })} />
-                </div>
-                <Button type="button" variant="ghost" size="icon" className="shrink-0 max-md:mt-6"
-                  aria-label="Retirer ce tarif" title="Retirer ce tarif"
-                  onClick={() => {
-                    const rows = activePeriod.rows.filter(({ id }) => id !== row.id);
-                    if (rows.length) updatePeriod(activePeriod.id, { rows });
-                    else removePeriod(activePeriod.id);
-                  }}>
-                  <Trash2 className="size-4" />
-                </Button>
-              </div>
-            );
-          })}
-          <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" size="sm"
-              onClick={() => updatePeriod(activePeriod.id, { rows: [...activePeriod.rows, newTarifRow()] })}>
-              <Plus className="size-4" /> Ajouter un tarif
-            </Button>
-          </div>
-        </section>
-      ) : null}
+      ))}
       {conflicts.length > 0 ? (
         <ul role="status" className="list-disc space-y-1 pl-5 text-sm text-destructive">
           {conflicts.map(({ first, second, companyIds }) => (
-            <li key={`${first.id}-${second.id}`}>
-              {first.period === second.period
-                ? `Période ${first.period} : plusieurs tarifs pour `
-                : `Périodes ${first.period} et ${second.period} : chevauchement pour `}
+            <li key={`${first}-${second}`}>
+              Tarifs {first + 1} et {second + 1} : périodes qui se chevauchent pour{" "}
               {companyIds.map((id) => companyNames.get(id) ?? id).join(", ")}.
             </li>
           ))}
@@ -1130,7 +1048,7 @@ function CompanyRatesEditor({ schedule, companies, missingCompanies, activeCompa
               {missingCompanies.map((company) => <li key={company.id}>{company.libelle}</li>)}
             </ul>
           </details>
-          <Button type="button" variant="outline" size="sm" onClick={() => addRemainingCompanies(activePeriod)}>
+          <Button type="button" variant="outline" size="sm" onClick={addRemainingCompanies}>
             <Plus className="size-4" /> Ajouter les compagnies restantes
           </Button>
         </div>
@@ -1139,19 +1057,19 @@ function CompanyRatesEditor({ schedule, companies, missingCompanies, activeCompa
   );
 }
 
-function CompanySelect({ companies, value, onChange, allowAll = true }: {
+function CompanySelect({ companies, value, onChange, allDisabled }: {
   companies: ReferenceOption[];
   value?: string[];
   onChange: (value: string[] | undefined) => void;
-  allowAll?: boolean;
+  allDisabled?: boolean;
 }) {
   const allSelected = value?.length === 0;
   return <ReferenceMultiSelect options={companies} value={value ?? []}
     onChange={(ids) => onChange(ids.length > 0 ? ids : undefined)}
     searchLabel="Rechercher une compagnie..." noResults="Aucune compagnie."
     selectedCountLabel="compagnies sélectionnées"
-    allChoice={allowAll ? { label: "Toutes les compagnies", selected: allSelected,
-      toggle: () => onChange(allSelected ? undefined : []) } : undefined} />;
+    allChoice={{ label: "Toutes les compagnies", selected: allSelected, disabled: allDisabled,
+      toggle: () => onChange(allSelected ? undefined : []) }} />;
 }
 
 function FuelMultiSelect({ carburants, value, onChange }: {
@@ -1177,7 +1095,7 @@ function ReferenceMultiSelect({
   onChange: (value: string[]) => void;
   searchLabel: string;
   noResults: string;
-  allChoice?: { label: string; selected: boolean; toggle: () => void };
+  allChoice?: { label: string; selected: boolean; disabled?: boolean; toggle: () => void };
   selectedCountLabel?: string;
 }) {
   const available = options.filter((option) => option.actif !== false || value.includes(option.id));
@@ -1212,7 +1130,7 @@ function ReferenceMultiSelect({
           <CommandList className="max-h-64">
             <CommandEmpty>{noResults}</CommandEmpty>
             <CommandGroup>
-              {allChoice ? <CommandItem value={allChoice.label} onSelect={allChoice.toggle}>
+              {allChoice ? <CommandItem value={allChoice.label} disabled={allChoice.disabled} onSelect={allChoice.toggle}>
                 <Check className={cn("size-4", allChoice.selected ? "opacity-100" : "opacity-0")} />
                 {allChoice.label}
               </CommandItem> : null}
@@ -1244,8 +1162,7 @@ function saveTarif(
   payload: TarifForm,
   sousClasseRequired: boolean,
   carburantRequired: boolean,
-  mutate: (variables: TarifSave) => void,
-  selectPeriod: (id: string) => void
+  mutate: (variables: { id?: string; value: UpsertTarifUsageRequest }) => void
 ) {
   if (sousClasseRequired && !payload.sousClasseId) {
     toast.error("La sous-classe est obligatoire pour cet usage");
@@ -1255,70 +1172,51 @@ function saveTarif(
     toast.error("Au moins un carburant est obligatoire pour cet usage");
     return;
   }
-  const rows = datedTariffRows(payload.periods);
-  if (!payload.sharedRate && rows.length === 0) {
+  if (!payload.rates.length) {
     toast.error("Ajoutez au moins un tarif.");
     return;
   }
-  const missingCompany = rows.find((rate) => rate.compagnieIds.length === 0);
-  if (missingCompany) {
-    selectPeriod(payload.periods[missingCompany.period - 1].id);
+  if (payload.rates.some((rate) => rate.scope === "companies" && rate.compagnieIds.length === 0)) {
     toast.error("Choisissez les compagnies de chaque tarif.");
     return;
   }
-  const missingAmount = rows.find((rate) => rate.primeNette == null);
-  if ((payload.sharedRate && payload.sharedRate.primeNette == null) || missingAmount) {
-    if (missingAmount) selectPeriod(payload.periods[missingAmount.period - 1].id);
+  if (payload.rates.some((rate) => rate.primeNette == null)) {
     toast.error("Renseignez la prime nette de chaque tarif.");
     return;
   }
   const parsed = tarifUsageSchema.safeParse(tarifRequest(payload));
   if (!parsed.success) {
-    const issue = parsed.error.issues[0];
-    if (issue?.path[0] === "tarifsCompagnies" && typeof issue.path[1] === "number") {
-      const row = rows[issue.path[1]];
-      if (row) selectPeriod(payload.periods[row.period - 1].id);
-    }
-    toast.error(issue?.message ?? "Formulaire incomplet");
+    toast.error(parsed.error.issues[0]?.message ?? "Formulaire incomplet");
     return;
   }
   mutate({ id: editing?.id, value: parsed.data });
 }
 
-function newTarifRow(values?: Partial<Omit<TarifRow, "id">>): TarifRow {
-  return { id: crypto.randomUUID(), compagnieIds: [], ...values };
-}
-
-function newTarifPeriod(rows = [newTarifRow()]): TarifPeriod {
-  return { id: crypto.randomUUID(), dateDebut: toDateOnly(new Date())!, rows };
+function newTarifRow(scope: TarifRow["scope"], values?: Partial<UpsertTarifUsageCompagnie>): TarifRow {
+  return { id: crypto.randomUUID(), scope, compagnieIds: [], dateDebut: toDateOnly(new Date())!, ...values };
 }
 
 function emptyTarifUsage(): TarifForm {
-  return { usageId: "", actif: true, periods: [newTarifPeriod()] };
+  return { usageId: "", actif: true, rates: [newTarifRow("companies")] };
 }
 
 function tarifPayload(tarif: ReferenceOption): TarifForm {
-  const grouped = new Map<string, { period: TarifPeriod; rowsByAmounts: Map<string, TarifRow> }>();
+  const grouped = new Map<string, UpsertTarifUsageCompagnie>();
   for (const rate of tarif.tarifsCompagnies ?? []) {
-    const periodKey = JSON.stringify([rate.dateDebut, rate.dateFin ?? null]);
-    let entry = grouped.get(periodKey);
-    if (!entry) {
-      entry = {
-        period: { ...newTarifPeriod([]), dateDebut: rate.dateDebut, dateFin: rate.dateFin ?? undefined },
-        rowsByAmounts: new Map(),
-      };
-      grouped.set(periodKey, entry);
+    const key = JSON.stringify([rate.dateDebut, rate.dateFin ?? null, rate.primeNette, rate.primeParPlace ?? null]);
+    let group = grouped.get(key);
+    if (!group) {
+      group = { compagnieIds: [], dateDebut: rate.dateDebut, dateFin: rate.dateFin ?? undefined,
+        primeNette: rate.primeNette, primeParPlace: rate.primeParPlace ?? undefined };
+      grouped.set(key, group);
     }
-    const amountKey = JSON.stringify([rate.primeNette, rate.primeParPlace ?? null]);
-    let row = entry.rowsByAmounts.get(amountKey);
-    if (!row) {
-      row = newTarifRow({ primeNette: rate.primeNette, primeParPlace: rate.primeParPlace ?? undefined });
-      entry.rowsByAmounts.set(amountKey, row);
-      entry.period.rows.push(row);
-    }
-    row.compagnieIds.push(rate.compagnieAssuranceId);
+    group.compagnieIds.push(rate.compagnieAssuranceId);
   }
+  const rates = Array.from(grouped.values(), (rate) => newTarifRow("companies", rate));
   const primeNette = toNumber(tarif.primeNetteInitiale);
+  if (primeNette !== undefined) {
+    rates.unshift(newTarifRow("all", { primeNette, primeParPlace: toNumber(tarif.primeParPlace) }));
+  }
   return {
     usageId: String(tarif.usageId ?? ""),
     categorieTransportId: String(tarif.categorieTransportId ?? ""),
@@ -1330,13 +1228,13 @@ function tarifPayload(tarif: ReferenceOption): TarifForm {
     ptcMax: toNumber(tarif.ptcMax),
     sousClasseId: String(tarif.sousClasseId ?? ""),
     carburantIds: Array.isArray(tarif.carburantIds) ? tarif.carburantIds.map(String) : [],
-    sharedRate: primeNette === undefined ? undefined : { primeNette, primeParPlace: toNumber(tarif.primeParPlace) },
-    periods: Array.from(grouped.values(), ({ period }) => period),
+    rates,
     actif: tarif.actif !== false,
   };
 }
 
-function tarifRequest({ periods, sharedRate, ...payload }: TarifForm): UpsertTarifUsageRequest {
+function tarifRequest({ rates, ...payload }: TarifForm): UpsertTarifUsageRequest {
+  const sharedRate = rates.find((rate) => rate.scope === "all");
   return {
     ...payload,
     categorieTransportId: payload.categorieTransportId || undefined,
@@ -1344,7 +1242,7 @@ function tarifRequest({ periods, sharedRate, ...payload }: TarifForm): UpsertTar
     sousClasseId: payload.sousClasseId || undefined,
     primeNette: sharedRate?.primeNette,
     primeParPlace: sharedRate?.primeParPlace,
-    tarifsCompagnies: datedTariffRows(periods).map(
+    tarifsCompagnies: rates.filter((rate) => rate.scope === "companies").map(
       ({ compagnieIds, dateDebut, dateFin, primeNette, primeParPlace }) => ({
         compagnieIds, dateDebut, dateFin: dateFin || undefined, primeNette, primeParPlace,
       }),

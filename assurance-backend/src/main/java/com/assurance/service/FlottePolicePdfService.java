@@ -14,7 +14,6 @@ import com.assurance.exception.BadRequestException;
 import com.itextpdf.io.font.constants.StandardFonts;
 import com.itextpdf.kernel.colors.DeviceRgb;
 import com.itextpdf.kernel.font.PdfFontFactory;
-import com.itextpdf.kernel.font.PdfFont;
 import com.itextpdf.kernel.geom.PageSize;
 import com.itextpdf.kernel.pdf.PdfDocument;
 import com.itextpdf.kernel.pdf.PdfWriter;
@@ -24,13 +23,10 @@ import com.itextpdf.layout.element.Cell;
 import com.itextpdf.layout.element.AreaBreak;
 import com.itextpdf.layout.element.Paragraph;
 import com.itextpdf.layout.element.Table;
-import com.itextpdf.layout.property.AreaBreakType;
 import com.itextpdf.layout.element.Text;
 import com.itextpdf.layout.property.HorizontalAlignment;
 import com.itextpdf.layout.property.TextAlignment;
 import com.itextpdf.layout.property.UnitValue;
-import com.itextpdf.layout.property.Property;
-import com.itextpdf.layout.splitting.ISplitCharacters;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,6 +35,7 @@ import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
+import java.io.IOException;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -69,7 +66,6 @@ public class FlottePolicePdfService {
     private static final float SECTION_FONT_SIZE = 11f;
     private static final float TABLE_FONT_SIZE = 8.5f;
     private static final float TABLE_PADDING = 3f;
-    private static final float VALUE_COLUMN_WEIGHT = 1.9f;
     private static final int DENSE_TARIFF_ROW_THRESHOLD = 12;
     private static final TableStyle DEFAULT_TABLE_STYLE = new TableStyle(TABLE_FONT_SIZE, TABLE_PADDING, 10f, false);
     private static final TableStyle ANNEX_TABLE_STYLE = new TableStyle(TABLE_FONT_SIZE, TABLE_PADDING, 10f, true);
@@ -96,9 +92,11 @@ public class FlottePolicePdfService {
             document.setMargins(18, 16, 18, 16);
             document.setFont(PdfFontFactory.createFont(StandardFonts.HELVETICA));
 
+            var tariff = buildTariff(document, contrat, false);
+            pdf.setDefaultPageSize(tariff.pageSize());
             writeHeader(document, contrat, mouvement);
             writeContext(document, contrat, mouvement);
-            writeTariff(document, contrat, false);
+            document.add(tariff.table());
             writeLegend(document, contrat.getGaranties());
 
             int section = 2;
@@ -126,7 +124,7 @@ public class FlottePolicePdfService {
             Long contratId,
             Long mouvementId,
             int annexNumber
-    ) {
+    ) throws IOException {
         if (mouvementId == null) {
             throw new BadRequestException("Le mouvement de l'annexe flotte " + annexNumber + " est introuvable");
         }
@@ -135,8 +133,10 @@ public class FlottePolicePdfService {
             throw new BadRequestException("L'annexe flotte est réservée aux contrats flotte");
         }
 
-        document.getPdfDocument().setDefaultPageSize(PageSize.A4.rotate());
-        document.add(new AreaBreak(AreaBreakType.NEXT_PAGE));
+        var tariff = buildTariff(document, contrat, true);
+        PageSize previousSize = document.getPdfDocument().getDefaultPageSize();
+        document.getPdfDocument().setDefaultPageSize(tariff.pageSize());
+        document.add(new AreaBreak(tariff.pageSize()));
         document.add(new Paragraph("ANNEXE " + annexNumber + " - POLICE FLOTTE")
                 .setBold()
                 .setFontSize(12)
@@ -150,8 +150,9 @@ public class FlottePolicePdfService {
                 .setTextAlignment(TextAlignment.CENTER)
                 .setMarginTop(0)
                 .setMarginBottom(7));
-        writeTariff(document, contrat, true);
+        document.add(tariff.table());
         writeLegend(document, contrat.getGaranties());
+        document.getPdfDocument().setDefaultPageSize(previousSize);
     }
 
     private ContratResponse.MouvementView resolveMouvement(ContratResponse contrat, Long mouvementId) {
@@ -216,7 +217,8 @@ public class FlottePolicePdfService {
         document.add(sectionTitle);
     }
 
-    private void writeTariff(Document document, ContratResponse contrat, boolean clientDocumentAnnex) {
+    private FleetTariffPdfLayout.FittedTable buildTariff(Document document, ContratResponse contrat,
+            boolean clientDocumentAnnex) throws IOException {
         List<Target> targets = targets(contrat);
         TableStyle tableStyle = clientDocumentAnnex && targets.size() >= DENSE_TARIFF_ROW_THRESHOLD
                 ? DENSE_TARIFF_STYLE
@@ -231,31 +233,7 @@ public class FlottePolicePdfService {
         int guaranteeColumns = Math.max(1, codes.size() + (showAssistance ? 2 : 0));
         int columnCount = 6 + (showPfOrPtc ? 1 : 0) + (showEnergy ? 1 : 0)
                 + valueColumns + guaranteeColumns;
-        float availableWidth = document.getPdfDocument().getDefaultPageSize().getWidth()
-                - document.getLeftMargin() - document.getRightMargin();
-        PdfFont valueFont = document.getPdfDocument().getDefaultFont();
-        float[] valueWidths = new float[valueColumns];
-        String[] valueHeaders = {"Valeur à", "vénale", "Valeur des", "Capital"};
-        for (int index = 0; index < valueColumns; index++) {
-            valueWidths[index] = valueFont.getWidth(valueHeaders[index], tableStyle.fontSize()) * 1.1f
-                    + 2 * tableStyle.padding() + 4;
-        }
-        for (Target target : targets) {
-            BigDecimal[] values = {target.valeurNeuf(), target.valeurVenale(), target.valeurGlace(),
-                    hasDcCapital ? capitalFor(guaranteesFor(guarantees, target), "DC") : null};
-            for (int index = 0; index < valueColumns; index++) {
-                valueWidths[index] = Math.max(valueWidths[index],
-                        valueFont.getWidth(formatMoneyOrEmpty(values[index]), tableStyle.fontSize())
-                                + 2 * tableStyle.padding() + 4);
-            }
-        }
-        float[] widths = tariffWidths(codes.size(), hasDcCapital, showAssistance, showPfOrPtc, showEnergy,
-                valueWidths, availableWidth);
-        int firstValueColumn = 5 + (showPfOrPtc ? 1 : 0) + (showEnergy ? 1 : 0);
-        Table table = new Table(UnitValue.createPercentArray(widths))
-                .setFixedLayout()
-                .setWidth(UnitValue.createPercentValue(100))
-                .setKeepTogether(false);
+        var table = new FleetTariffPdfLayout.TableDraft(columnCount);
 
         addHeader(table, "Usage", 2, 1, HEADER_BG, tableStyle);
         addHeader(table, "Marque", 2, 1, HEADER_BG, tableStyle);
@@ -287,6 +265,12 @@ public class FlottePolicePdfService {
             addHeader(table, "PRIME\nTTC", 1, 1, ASSISTANCE_BG, tableStyle);
         }
 
+        if (targets.isEmpty()) {
+            table.addCell(new Cell(1, columnCount)
+                    .add(new Paragraph("Aucun véhicule ni remorque"))
+                    .setBorder(new SolidBorder(BORDER, 1f))
+                    .setPadding(tableStyle.padding()));
+        }
         BigDecimal rowsTotal = BigDecimal.ZERO;
         for (Target target : targets) {
             List<ContratResponse.GarantieView> rowGuarantees = guaranteesFor(guarantees, target);
@@ -306,12 +290,11 @@ public class FlottePolicePdfService {
             if (showEnergy) {
                 table.addCell(valueCell(target.energie(), TextAlignment.CENTER, tableStyle));
             }
-            table.addCell(singleLineValueCell(formatMoneyOrEmpty(target.valeurNeuf()), valueFont, widths[firstValueColumn], tableStyle));
-            table.addCell(singleLineValueCell(formatMoneyOrEmpty(target.valeurVenale()), valueFont, widths[firstValueColumn + 1], tableStyle));
-            table.addCell(singleLineValueCell(formatMoneyOrEmpty(target.valeurGlace()), valueFont, widths[firstValueColumn + 2], tableStyle));
+            table.addCell(amountCell(formatMoneyOrEmpty(target.valeurNeuf()), TextAlignment.CENTER, tableStyle));
+            table.addCell(amountCell(formatMoneyOrEmpty(target.valeurVenale()), TextAlignment.CENTER, tableStyle));
+            table.addCell(amountCell(formatMoneyOrEmpty(target.valeurGlace()), TextAlignment.CENTER, tableStyle));
             if (hasDcCapital) {
-                table.addCell(singleLineValueCell(formatMoneyOrEmpty(capitalFor(rowGuarantees, "DC")), valueFont,
-                        widths[firstValueColumn + 3], tableStyle));
+                table.addCell(amountCell(formatMoneyOrEmpty(capitalFor(rowGuarantees, "DC")), TextAlignment.CENTER, tableStyle));
             }
             if (codes.isEmpty() && !showAssistance) {
                 table.addCell(valueCell("-", TextAlignment.CENTER, tableStyle));
@@ -320,10 +303,10 @@ public class FlottePolicePdfService {
             }
             if (showAssistance) {
                 table.addCell(assistanceCell(assistanceFor(contrat, target), tableStyle));
-                table.addCell(valueCell(formatMoneyOrEmpty(assistancePrime), TextAlignment.RIGHT, tableStyle)
+                table.addCell(amountCell(formatMoneyOrEmpty(assistancePrime), TextAlignment.RIGHT, tableStyle)
                         .setBackgroundColor(ASSISTANCE_BG));
             }
-            table.addCell(valueCell(formatMoney(rowTotal), TextAlignment.RIGHT, tableStyle).setBold());
+            table.addCell(amountCell(formatMoney(rowTotal), TextAlignment.RIGHT, tableStyle).setBold());
         }
 
         table.addCell(new Cell(1, columnCount - 1)
@@ -332,8 +315,8 @@ public class FlottePolicePdfService {
                 .setTextAlignment(TextAlignment.CENTER)
                 .setBorder(new SolidBorder(BORDER, 1.2f))
                 .setPadding(tableStyle.padding()));
-        table.addCell(valueCell(formatMoney(rowsTotal), TextAlignment.RIGHT, tableStyle).setBold());
-        document.add(table);
+        table.addCell(amountCell(formatMoney(rowsTotal), TextAlignment.RIGHT, tableStyle).setBold());
+        return table.fit(document, tableStyle.fontSize());
     }
 
     private void writeLegend(Document document, List<ContratResponse.GarantieView> guarantees) {
@@ -626,26 +609,31 @@ public class FlottePolicePdfService {
     }
 
     private void addHeader(Table table, String content, int rowSpan, int colSpan, DeviceRgb background) {
-        addHeader(table, content, rowSpan, colSpan, background, DEFAULT_TABLE_STYLE);
+        table.addHeaderCell(createHeader(safe(content), rowSpan, colSpan, background, DEFAULT_TABLE_STYLE));
     }
 
     private void addHeader(
-            Table table,
+            FleetTariffPdfLayout.TableDraft table,
             String content,
             int rowSpan,
             int colSpan,
             DeviceRgb background,
             TableStyle style
     ) {
-        table.addHeaderCell(new Cell(rowSpan, colSpan)
-                .add(new Paragraph(safe(content)).setBold().setFixedLeading(style.leading()))
+        String label = String.join("\n", content.lines().map(FlottePolicePdfService::safe).toList());
+        table.addHeaderCell(createHeader(label, rowSpan, colSpan, background, style));
+    }
+
+    private Cell createHeader(String content, int rowSpan, int colSpan, DeviceRgb background, TableStyle style) {
+        return new Cell(rowSpan, colSpan)
+                .add(new Paragraph(content).setBold().setFixedLeading(style.leading()))
                 .setKeepTogether(style.keepTogether())
                 .setTextAlignment(TextAlignment.CENTER)
                 .setVerticalAlignment(com.itextpdf.layout.property.VerticalAlignment.MIDDLE)
                 .setFontSize(style.fontSize())
                 .setBackgroundColor(background)
                 .setBorder(new SolidBorder(BORDER, 1f))
-                .setPadding(style.padding()));
+                .setPadding(style.padding());
     }
 
     private Cell headerCell(String content, DeviceRgb background) {
@@ -659,7 +647,11 @@ public class FlottePolicePdfService {
     }
 
     private Cell valueCell(String content, TextAlignment alignment, TableStyle style) {
-        return new Cell().add(new Paragraph(safe(content)).setFixedLeading(style.leading()))
+        return tariffValueCell(safe(content), alignment, style);
+    }
+
+    private Cell tariffValueCell(String content, TextAlignment alignment, TableStyle style) {
+        return new Cell().add(new Paragraph(content).setFixedLeading(style.leading()))
                 .setKeepTogether(style.keepTogether())
                 .setTextAlignment(alignment).setFontSize(style.fontSize())
                 .setBorder(new SolidBorder(BORDER, 1f)).setPadding(style.padding());
@@ -682,73 +674,15 @@ public class FlottePolicePdfService {
     }
 
     private Cell assistanceCell(String content, TableStyle style) {
-        TableStyle assistanceStyle = new TableStyle(style.fontSize() - 0.5f, style.padding(),
-                style.leading() - 0.5f, style.keepTogether());
-        return valueCell(content, TextAlignment.CENTER, assistanceStyle).setBackgroundColor(ASSISTANCE_BG);
+        return valueCell(content, TextAlignment.CENTER, style).setBackgroundColor(ASSISTANCE_BG);
     }
 
-    private Cell singleLineValueCell(String content, PdfFont font, float cellWidth, TableStyle style) {
-        float availableWidth = Math.max(1, cellWidth - 2 * style.padding() - 2);
-        float textWidth = font.getWidth(content, style.fontSize());
-        float fontSize = textWidth > availableWidth ? style.fontSize() * availableWidth / textWidth : style.fontSize();
-        Paragraph paragraph = new Paragraph(content).setFont(font).setFontSize(fontSize)
-                .setFixedLeading(style.leading()).setMargin(0);
-        paragraph.setProperty(Property.SPLIT_CHARACTERS, (ISplitCharacters) (glyphs, position) -> false);
-        return new Cell().add(paragraph).setKeepTogether(style.keepTogether())
-                .setTextAlignment(TextAlignment.CENTER)
-                .setBorder(new SolidBorder(BORDER, 1f)).setPadding(style.padding());
+    private Cell amountCell(String content, TextAlignment alignment, TableStyle style) {
+        return tariffValueCell(FleetTariffPdfLayout.unbrokenAmount(content), alignment, style);
     }
 
     private Cell withBold(Cell cell, boolean bold) {
         return bold ? cell.setBold() : cell;
-    }
-
-    private float[] tariffWidths(
-            int codeCount,
-            boolean hasDcCapital,
-            boolean showAssistance,
-            boolean showPfOrPtc,
-            boolean showEnergy,
-            float[] valueWidths,
-            float availableWidth
-    ) {
-        List<Float> widths = new ArrayList<>(List.of(1.0f, 1.5f, 2.3f, 2.0f, 1.35f));
-        if (showPfOrPtc) {
-            widths.add(0.9f);
-        }
-        if (showEnergy) {
-            widths.add(1.15f);
-        }
-        widths.addAll(List.of(VALUE_COLUMN_WEIGHT, VALUE_COLUMN_WEIGHT, VALUE_COLUMN_WEIGHT));
-        if (hasDcCapital) {
-            widths.add(VALUE_COLUMN_WEIGHT);
-        }
-        int renderedGuarantees = codeCount == 0 && !showAssistance ? 1 : codeCount;
-        for (int index = 0; index < renderedGuarantees; index++) {
-            widths.add(0.58f);
-        }
-        if (showAssistance) {
-            widths.add(1.4f);
-            widths.add(1.25f);
-        }
-        widths.add(1.55f);
-        float totalWeight = 0;
-        for (float width : widths) totalWeight += width;
-        float valueWeight = VALUE_COLUMN_WEIGHT * valueWidths.length;
-        float requestedValueWidth = 0;
-        for (float width : valueWidths) requestedValueWidth += width;
-        // Reclaim unused value space without letting unusually large amounts crowd out vehicle details.
-        float valueScale = Math.min(1, availableWidth * valueWeight / totalWeight / requestedValueWidth);
-        float otherColumnScale = (availableWidth - requestedValueWidth * valueScale) / (totalWeight - valueWeight);
-        int firstValueColumn = 5 + (showPfOrPtc ? 1 : 0) + (showEnergy ? 1 : 0);
-        float[] result = new float[widths.size()];
-        for (int index = 0; index < widths.size(); index++) {
-            int valueIndex = index - firstValueColumn;
-            result[index] = valueIndex >= 0 && valueIndex < valueWidths.length
-                    ? valueWidths[valueIndex] * valueScale
-                    : widths.get(index) * otherColumnScale;
-        }
-        return result;
     }
 
     private static String formatDate(LocalDate date) {

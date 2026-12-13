@@ -101,7 +101,7 @@ class PreTermeFlottePdfServiceTest {
 
         try (PDDocument pdf = PDDocument.load(bytes)) {
             ImageIO.write(new PDFRenderer(pdf).renderImageWithDPI(0, 130), "png", previewDir.resolve("pre-terme-avec-prime.png").toFile());
-            String text = new PDFTextStripper().getText(pdf);
+            String text = new PDFTextStripper().getText(pdf).replace('\u00a0', ' ');
             assertThat(pdf.getPage(0).getMediaBox().getWidth()).isGreaterThan(pdf.getPage(0).getMediaBox().getHeight());
             assertThat(text)
                     .contains("PROPOSITION D'ASSURANCE")
@@ -132,7 +132,7 @@ class PreTermeFlottePdfServiceTest {
 
         try (PDDocument pdf = PDDocument.load(bytes)) {
             ImageIO.write(new PDFRenderer(pdf).renderImageWithDPI(0, 130), "png", previewDir.resolve("pre-terme-sans-prime.png").toFile());
-            String text = new PDFTextStripper().getText(pdf);
+            String text = new PDFTextStripper().getText(pdf).replace('\u00a0', ' ');
             assertThat(text)
                     .contains("L'Etat du parc Flotte Automobile")
                     .contains("Nous avons l'honneur de vous communiquer ci-dessous, pour validation, l'état de votre parc flotte automobile")

@@ -83,7 +83,6 @@ public class DevisPdfService {
     private static final DeviceRgb ASSISTANCE_BG = new DeviceRgb(255, 248, 220);
     private static final DeviceRgb ASSISTANCE_VALUE_BG = new DeviceRgb(252, 250, 238);
     private static final float TARIFF_FONT_SIZE = 8.5f;
-    private static final float MIN_TARIFF_FONT_SIZE = 7.5f;
     private static final float CELL_WIDTH_ALLOWANCE = 9f;
     private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
@@ -286,7 +285,8 @@ public class DevisPdfService {
                 showEnergy, hasDcCapitalColumn, totalAmountByVehicule, totalAmountByRemorque, grandTotal);
         int totalColumns = columns.size();
         float horizontalMargins = document.getLeftMargin() + document.getRightMargin();
-        TariffTableFit fit = fitTariffColumns(columns, horizontalMargins);
+        FleetTariffPdfLayout.Fit fit = FleetTariffPdfLayout.fit(TARIFF_FONT_SIZE, horizontalMargins,
+                size -> minimumTariffWidth(columns, (float) size));
         document.getPdfDocument().setDefaultPageSize(fit.pageSize());
         float availableWidth = fit.pageSize().getWidth() - horizontalMargins;
 
@@ -498,22 +498,6 @@ public class DevisPdfService {
         total.measureAmount(bold, formatPremiumAmount(grandTotal));
         columns.add(total);
         return columns;
-    }
-
-    private record TariffTableFit(PageSize pageSize, float fontSize) {}
-
-    private TariffTableFit fitTariffColumns(List<TariffColumn> columns, float margins) {
-        PageSize a4 = PageSize.A4.rotate();
-        for (float size = TARIFF_FONT_SIZE; size >= MIN_TARIFF_FONT_SIZE; size -= 0.25f) {
-            if (minimumTariffWidth(columns, size) <= a4.getWidth() - margins) {
-                return new TariffTableFit(a4, size);
-            }
-        }
-
-        PageSize a3 = PageSize.A3.rotate();
-        float requiredWidth = minimumTariffWidth(columns, TARIFF_FONT_SIZE) + margins;
-        PageSize widerPage = requiredWidth <= a3.getWidth() ? a3 : new PageSize((float) Math.ceil(requiredWidth), a3.getHeight());
-        return new TariffTableFit(widerPage, TARIFF_FONT_SIZE);
     }
 
     private static float minimumTariffWidth(List<TariffColumn> columns, float fontSize) {

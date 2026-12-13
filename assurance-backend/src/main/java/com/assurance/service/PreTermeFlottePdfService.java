@@ -43,6 +43,7 @@ import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
+import java.io.IOException;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -109,9 +110,7 @@ public class PreTermeFlottePdfService {
             document.setMargins(18, 16, 18, 16);
             document.setFont(PdfFontFactory.createFont(StandardFonts.HELVETICA));
 
-            writeHeader(document, draft, avecPrime);
-            writeContext(document, draft, avecPrime);
-            writeTarif(
+            var tariff = buildTarif(
                     document,
                     draft,
                     vehicules,
@@ -121,6 +120,11 @@ public class PreTermeFlottePdfService {
                     garantieCodes,
                     avecPrime
             );
+            pdf.setDefaultPageSize(tariff.pageSize());
+            writeHeader(document, draft, avecPrime);
+            writeContext(document, draft, avecPrime);
+            document.add(tariff.table());
+            document.add(new Paragraph(" "));
             writeLegend(document, garantieCodes, garantieOrder, garantieLabels(garanties));
 
             int sectionIndex = 2;
@@ -253,7 +257,7 @@ public class PreTermeFlottePdfService {
         document.add(new Paragraph(" ").setMarginBottom(2));
     }
 
-    private void writeTarif(
+    private FleetTariffPdfLayout.FittedTable buildTarif(
             Document document,
             Contrat draft,
             List<Vehicule> vehicules,
@@ -262,47 +266,35 @@ public class PreTermeFlottePdfService {
             Map<Long, Set<String>> assistanceProductsByVehicule,
             List<String> garantieCodes,
             boolean avecPrime
-    ) {
+    ) throws IOException {
         boolean hasDcCapitalColumn = garantieCodes.contains("DC");
         int valuesColumnsCount = hasDcCapitalColumn ? 4 : 3;
         int guaranteeColumnsCount = Math.max(1, garantieCodes.size());
         int totalColumns = 6 + valuesColumnsCount + guaranteeColumnsCount + (avecPrime ? 1 : 0);
-        float[] widths = new float[totalColumns];
-        Arrays.fill(widths, 1.0f);
-        widths[0] = 1.2f;
-        widths[1] = 1.3f;
-        widths[2] = 1.5f;
-        widths[3] = 1.2f;
-        widths[4] = 1.0f;
-        widths[5] = 1.0f;
-        if (avecPrime) {
-            widths[totalColumns - 1] = 1.4f;
-        }
-
-        Table table = new Table(widths).setWidth(UnitValue.createPercentValue(100));
-        table.addCell(headerCell("Usage", 2, 1));
-        table.addCell(headerCell("Marque", 2, 1));
-        table.addCell(headerCell("N°\nd'immatric", 2, 1));
-        table.addCell(headerCell("Date de\nMC", 2, 1));
-        table.addCell(headerCell("PF/PTC", 2, 1));
-        table.addCell(headerCell("ENERGIE", 2, 1));
-        table.addCell(headerCell("VALEURS", 1, valuesColumnsCount));
-        table.addCell(headerCell("GARANTIES ASSUREES", 1, guaranteeColumnsCount)
+        var table = new FleetTariffPdfLayout.TableDraft(totalColumns);
+        table.addHeaderCell(headerCell("Usage", 2, 1));
+        table.addHeaderCell(headerCell("Marque", 2, 1));
+        table.addHeaderCell(headerCell("N°\nd'immatric", 2, 1));
+        table.addHeaderCell(headerCell("Date de\nMC", 2, 1));
+        table.addHeaderCell(headerCell("PF/PTC", 2, 1));
+        table.addHeaderCell(headerCell("ENERGIE", 2, 1));
+        table.addHeaderCell(headerCell("VALEURS", 1, valuesColumnsCount));
+        table.addHeaderCell(headerCell("GARANTIES ASSUREES", 1, guaranteeColumnsCount)
                 .setBackgroundColor(GUARANTEE_GROUP_BG));
         if (avecPrime) {
-            table.addCell(headerCell("Montant total", 2, 1));
+            table.addHeaderCell(headerCell("Montant total", 2, 1));
         }
 
-        table.addCell(headerCell("Valeur à\nNeuf", 1, 1));
-        table.addCell(headerCell("Valeur\nVénale", 1, 1));
-        table.addCell(headerCell("Valeur des\nglaces", 1, 1));
+        table.addHeaderCell(headerCell("Valeur à\nNeuf", 1, 1));
+        table.addHeaderCell(headerCell("Valeur\nVénale", 1, 1));
+        table.addHeaderCell(headerCell("Valeur des\nglaces", 1, 1));
         if (hasDcCapitalColumn) {
-            table.addCell(headerCell("Capital\nDC", 1, 1));
+            table.addHeaderCell(headerCell("Capital\nDC", 1, 1));
         }
         if (garantieCodes.isEmpty()) {
-            table.addCell(guaranteeCodeHeaderCell("-"));
+            table.addHeaderCell(guaranteeCodeHeaderCell("-"));
         } else {
-            garantieCodes.forEach(code -> table.addCell(guaranteeCodeHeaderCell(code)));
+            garantieCodes.forEach(code -> table.addHeaderCell(guaranteeCodeHeaderCell(code)));
         }
 
         BigDecimal grandTotal = BigDecimal.ZERO;
@@ -327,11 +319,11 @@ public class PreTermeFlottePdfService {
             table.addCell(valueCell(formatDate(vehicule.getDatePremiereCirculation()), TextAlignment.CENTER, rowBackground));
             table.addCell(valueCell(pfOrPtc(vehicule), TextAlignment.CENTER, rowBackground));
             table.addCell(valueCell(value(vehicule.getCarburant(), ""), TextAlignment.CENTER, rowBackground));
-            table.addCell(valueCell(formatMoneyOrEmpty(vehicule.getValeurNeuf()), TextAlignment.CENTER, rowBackground));
-            table.addCell(valueCell(formatMoneyOrEmpty(vehicule.getValeurVenale()), TextAlignment.CENTER, rowBackground));
-            table.addCell(valueCell(formatMoneyOrEmpty(vehicule.getValeurGlace()), TextAlignment.CENTER, rowBackground));
+            table.addCell(amountCell(formatMoneyOrEmpty(vehicule.getValeurNeuf()), TextAlignment.CENTER, rowBackground));
+            table.addCell(amountCell(formatMoneyOrEmpty(vehicule.getValeurVenale()), TextAlignment.CENTER, rowBackground));
+            table.addCell(amountCell(formatMoneyOrEmpty(vehicule.getValeurGlace()), TextAlignment.CENTER, rowBackground));
             if (hasDcCapitalColumn) {
-                table.addCell(valueCell(formatMoneyOrEmpty(capitalFor(byCode.get("DC"))), TextAlignment.CENTER, rowBackground));
+                table.addCell(amountCell(formatMoneyOrEmpty(capitalFor(byCode.get("DC"))), TextAlignment.CENTER, rowBackground));
             }
 
             if (garantieCodes.isEmpty()) {
@@ -350,7 +342,7 @@ public class PreTermeFlottePdfService {
                 }
             }
             if (avecPrime) {
-                table.addCell(valueCell(formatPremiumAmount(vehicleTotal), TextAlignment.RIGHT, rowBackground));
+                table.addCell(amountCell(formatPremiumAmount(vehicleTotal), TextAlignment.RIGHT, rowBackground));
             }
         }
 
@@ -359,10 +351,9 @@ public class PreTermeFlottePdfService {
                     .add(new Paragraph("TOTAL").setBold())
                     .setTextAlignment(TextAlignment.CENTER)
                     .setBorder(new SolidBorder(TABLE_BORDER, 1.2f)));
-            table.addCell(valueCell(formatPremiumAmount(grandTotal), TextAlignment.RIGHT, null).setBold());
+            table.addCell(amountCell(formatPremiumAmount(grandTotal), TextAlignment.RIGHT, null).setBold());
         }
-        document.add(table);
-        document.add(new Paragraph(" "));
+        return table.fit(document, 8.5f);
     }
 
     private void writeLegend(
@@ -776,7 +767,7 @@ public class PreTermeFlottePdfService {
 
     private Cell headerCell(String text, int rowSpan, int colSpan) {
         return new Cell(rowSpan, colSpan)
-                .add(new Paragraph(safe(text)).setBold())
+                .add(new Paragraph(String.join("\n", text.lines().map(PreTermeFlottePdfService::safe).toList())).setBold())
                 .setTextAlignment(TextAlignment.CENTER)
                 .setFontSize(8.5f)
                 .setBackgroundColor(TABLE_HEADER_BG)
@@ -803,8 +794,12 @@ public class PreTermeFlottePdfService {
     }
 
     private Cell valueCell(String text, TextAlignment alignment, DeviceRgb backgroundColor) {
+        return styledValueCell(safe(text), alignment, backgroundColor);
+    }
+
+    private Cell styledValueCell(String text, TextAlignment alignment, DeviceRgb backgroundColor) {
         Cell cell = new Cell()
-                .add(new Paragraph(safe(text)))
+                .add(new Paragraph(text))
                 .setFontSize(8.5f)
                 .setTextAlignment(alignment)
                 .setBorder(new SolidBorder(TABLE_BORDER, 1))
@@ -813,6 +808,10 @@ public class PreTermeFlottePdfService {
             cell.setBackgroundColor(backgroundColor);
         }
         return cell;
+    }
+
+    private Cell amountCell(String text, TextAlignment alignment, DeviceRgb background) {
+        return styledValueCell(FleetTariffPdfLayout.unbrokenAmount(text), alignment, background);
     }
 
     private Cell richTextCell(String text, DeviceRgb backgroundColor) {

@@ -32,6 +32,11 @@ import type { BulkUpdateTarifUsageRequest, ReferenceOption, TarifUsageAdjustment
 type TarifRow = UpsertTarifUsageCompagnie & { id: string; scope: "all" | "companies" };
 type TarifForm = Omit<UpsertTarifUsageRequest, "primeNette" | "primeParPlace" | "tarifsCompagnies"> & { rates: TarifRow[] };
 type TarifSave = { id?: string; value: UpsertTarifUsageRequest };
+type TariffOperationTarget = { tarifIds: string[]; usageIds?: string[] };
+
+function hasTariffOperationTarget(target: TariffOperationTarget): boolean {
+  return target.tarifIds.length > 0 || target.usageIds !== undefined;
+}
 
 export default function TarifUsageSettingsPage() {
   const queryClient = useQueryClient();
@@ -57,6 +62,8 @@ export default function TarifUsageSettingsPage() {
   const [coverageConfirmation, setCoverageConfirmation] = useState<{ request: TarifSave; companies: ReferenceOption[] }>();
   const [bulkDialogOpen, setBulkDialogOpen] = useState(false);
   const [resetDialogOpen, setResetDialogOpen] = useState(false);
+  const [operationTarget, setOperationTarget] = useState<TariffOperationTarget>({ tarifIds: [] });
+  const [operationConfirmation, setOperationConfirmation] = useState<BulkUpdateTarifUsageRequest>();
   const [historyDialogOpen, setHistoryDialogOpen] = useState(false);
   const [trailerRatesDialogOpen, setTrailerRatesDialogOpen] = useState(false);
   const [trailerRates, setTrailerRates] = useState<Record<string, number>>({});
@@ -141,6 +148,31 @@ export default function TarifUsageSettingsPage() {
     onError: showError,
   });
 
+  function openTariffOperation(reset: boolean) {
+    setOperationTarget({
+      tarifIds: selectedIds,
+      usageIds: filterUsageId ? [filterUsageId] : undefined,
+    });
+    const compagnieIds = filterCompanyId ? [filterCompanyId] : undefined;
+    if (reset) {
+      setResetPayload((current) => ({ ...current, compagnieIds }));
+      setResetDialogOpen(true);
+    } else {
+      setBulkPayload((current) => ({ ...current, compagnieIds }));
+      setBulkDialogOpen(true);
+    }
+  }
+
+  function requestTariffOperation(payload: BulkUpdateTarifUsageRequest) {
+    submitTariffOperation(payload, operationTarget, (request) => {
+      if (!request.tarifIds?.length && request.usageIds?.length === 0 && request.compagnieIds?.length === 0) {
+        setOperationConfirmation(request);
+      } else {
+        bulk.mutate(request);
+      }
+    });
+  }
+
   const saveTrailerRates = useMutation({
     mutationFn: async () => {
       const changedUsages = (usages.data ?? []).filter((usage) =>
@@ -219,17 +251,11 @@ export default function TarifUsageSettingsPage() {
             <Plus className="size-4" />
             Ajouter tarif usage
           </PermissionButton>
-          <PermissionButton permission="tarif-usage:adjust" variant="outline" onClick={() => {
-            setResetPayload(current => ({ ...current, compagnieIds: filterCompanyId ? [filterCompanyId] : undefined }));
-            setResetDialogOpen(true);
-          }}>
+          <PermissionButton permission="tarif-usage:adjust" variant="outline" onClick={() => openTariffOperation(true)}>
             <RotateCcw className="size-4" />
             Réinitialiser
           </PermissionButton>
-          <PermissionButton permission="tarif-usage:adjust" onClick={() => {
-            setBulkPayload(current => ({ ...current, compagnieIds: filterCompanyId ? [filterCompanyId] : undefined }));
-            setBulkDialogOpen(true);
-          }}>
+          <PermissionButton permission="tarif-usage:adjust" onClick={() => openTariffOperation(false)}>
             Ajuster les tarifs
           </PermissionButton>
         </div>
@@ -454,6 +480,10 @@ export default function TarifUsageSettingsPage() {
               Le calcul part du tarif de la compagnie. Un ajustement propre à la compagnie prévaut sur un ajustement commun.
             </DialogDescription>
           </DialogHeader>
+          <TariffTargetFields target={operationTarget} usages={usages.data ?? []} companies={compagnies.data ?? []}
+            companyIds={bulkPayload.compagnieIds}
+            onUsagesChange={(usageIds) => setOperationTarget((current) => ({ ...current, usageIds }))}
+            onCompaniesChange={(compagnieIds) => setBulkPayload((current) => ({ ...current, compagnieIds }))} />
           <div className="grid gap-4 lg:grid-cols-3">
             <Field label="Mode de calcul" required>
               <Select
@@ -487,22 +517,18 @@ export default function TarifUsageSettingsPage() {
             />
             <DateField label="Date de début" value={bulkPayload.dateDebut} onChange={(dateDebut) => setBulkPayload((current) => ({ ...current, dateDebut }))} required />
             <DateField label="Date de fin" value={bulkPayload.dateFin} minDate={isoDate(bulkPayload.dateDebut)} onChange={(dateFin) => setBulkPayload((current) => ({ ...current, dateFin }))} />
-            <Field label="Compagnies" required>
-              <CompanySelect companies={compagnies.data ?? []} value={bulkPayload.compagnieIds}
-                onChange={(compagnieIds) => setBulkPayload(current => ({ ...current, compagnieIds }))} />
-            </Field>
             <div className="lg:col-span-3">
               <Field label="Motif">
                 <Textarea value={bulkPayload.motif ?? ""} maxLength={500} onChange={(event) => setBulkPayload((current) => ({ ...current, motif: event.target.value }))} />
               </Field>
             </div>
-            <TargetNotice selectedCount={selectedIds.length} usageFiltered={Boolean(filterUsageId)} />
           </div>
+          <TargetNotice target={operationTarget} payload={bulkPayload} usages={usages.data ?? []} companies={compagnies.data ?? []} />
           <DialogFooter>
             <Button variant="outline" onClick={() => setBulkDialogOpen(false)}>Annuler</Button>
             <PermissionButton permission="tarif-usage:adjust"
-              disabled={bulk.isPending}
-              onClick={() => submitTariffOperation(bulkPayload, selectedIds, filterUsageId, bulk.mutate)}
+              disabled={bulk.isPending || !hasTariffOperationTarget(operationTarget) || bulkPayload.compagnieIds === undefined}
+              onClick={() => requestTariffOperation(bulkPayload)}
             >
               Enregistrer l'ajustement
             </PermissionButton>
@@ -518,27 +544,25 @@ export default function TarifUsageSettingsPage() {
               La réinitialisation rétablit le tarif initial pour la période choisie. « Toutes les compagnies » ne remplace pas les ajustements propres à une compagnie.
             </DialogDescription>
           </DialogHeader>
+          <TariffTargetFields target={operationTarget} usages={usages.data ?? []} companies={compagnies.data ?? []}
+            companyIds={resetPayload.compagnieIds}
+            onUsagesChange={(usageIds) => setOperationTarget((current) => ({ ...current, usageIds }))}
+            onCompaniesChange={(compagnieIds) => setResetPayload((current) => ({ ...current, compagnieIds }))} />
           <div className="grid gap-4 sm:grid-cols-2">
             <DateField label="Date de début" value={resetPayload.dateDebut} onChange={(dateDebut) => setResetPayload((current) => ({ ...current, dateDebut }))} required />
             <DateField label="Date de fin" value={resetPayload.dateFin} minDate={isoDate(resetPayload.dateDebut)} onChange={(dateFin) => setResetPayload((current) => ({ ...current, dateFin }))} />
-            <div className="sm:col-span-2">
-              <Field label="Compagnies" required>
-                <CompanySelect companies={compagnies.data ?? []} value={resetPayload.compagnieIds}
-                  onChange={(compagnieIds) => setResetPayload(current => ({ ...current, compagnieIds }))} />
-              </Field>
-            </div>
             <div className="sm:col-span-2">
               <Field label="Motif">
                 <Textarea value={resetPayload.motif ?? ""} maxLength={500} onChange={(event) => setResetPayload((current) => ({ ...current, motif: event.target.value }))} />
               </Field>
             </div>
-            <TargetNotice selectedCount={selectedIds.length} usageFiltered={Boolean(filterUsageId)} />
           </div>
+          <TargetNotice target={operationTarget} payload={resetPayload} usages={usages.data ?? []} companies={compagnies.data ?? []} />
           <DialogFooter>
             <Button variant="outline" onClick={() => setResetDialogOpen(false)}>Annuler</Button>
             <PermissionButton permission="tarif-usage:adjust"
-              disabled={bulk.isPending}
-              onClick={() => submitTariffOperation(resetPayload, selectedIds, filterUsageId, bulk.mutate)}
+              disabled={bulk.isPending || !hasTariffOperationTarget(operationTarget) || resetPayload.compagnieIds === undefined}
+              onClick={() => requestTariffOperation(resetPayload)}
             >
               <RotateCcw className="size-4" />
               Confirmer la réinitialisation
@@ -546,6 +570,26 @@ export default function TarifUsageSettingsPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <AlertDialog open={operationConfirmation !== undefined} onOpenChange={(open) => {
+        if (!open) setOperationConfirmation(undefined);
+      }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Confirmer l’opération globale ?</AlertDialogTitle>
+            <AlertDialogDescription>Tous les usages seront concernés par cette opération commune à toutes les compagnies.</AlertDialogDescription>
+          </AlertDialogHeader>
+          {operationConfirmation ? (
+            <TargetNotice target={{ tarifIds: [], usageIds: [] }} payload={operationConfirmation} usages={[]} companies={[]} />
+          ) : null}
+          <AlertDialogFooter>
+            <AlertDialogCancel>Revenir au périmètre</AlertDialogCancel>
+            <AlertDialogAction disabled={bulk.isPending} onClick={() => {
+              if (operationConfirmation) bulk.mutate(operationConfirmation);
+            }}>Confirmer</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <HistoryDialog
         open={historyDialogOpen}
@@ -720,14 +764,73 @@ function DateField({
   );
 }
 
-function TargetNotice({ selectedCount, usageFiltered }: { selectedCount: number; usageFiltered: boolean }) {
+function TariffTargetFields({ target, usages, companies, companyIds, onUsagesChange, onCompaniesChange }: {
+  target: TariffOperationTarget;
+  usages: ReferenceOption[];
+  companies: ReferenceOption[];
+  companyIds?: string[];
+  onUsagesChange: (ids: string[] | undefined) => void;
+  onCompaniesChange: (ids: string[] | undefined) => void;
+}) {
+  const allUsages = target.usageIds?.length === 0;
   return (
-    <div className="rounded-md border bg-muted/30 px-3 py-2 text-sm sm:col-span-2 lg:col-span-3">
-      {selectedCount
-        ? `${selectedCount} tarif(s) sélectionné(s).`
-        : usageFiltered
-          ? "Tous les tarifs actifs de l'usage filtré seront concernés."
-          : "Tous les tarifs actifs de tous les usages seront concernés."}
+    <div className="grid items-start gap-4 sm:grid-cols-2">
+      {target.tarifIds.length > 0 ? (
+        <Field label="Tarifs sélectionnés">
+          <div className="flex min-h-9 items-center rounded-md border px-3">
+            {target.tarifIds.length} {target.tarifIds.length === 1 ? "ligne cochée" : "lignes cochées"}
+          </div>
+        </Field>
+      ) : (
+        <Field label="Usages" required
+          hint={!hasTariffOperationTarget(target) ? "Sélectionnez au moins un usage ou « Tous les usages »." : undefined}>
+          <ReferenceMultiSelect
+            options={usages.map((usage) => ({ ...usage, libelle: usage.code ? `${usage.code} · ${usage.libelle}` : usage.libelle }))}
+            value={target.usageIds ?? []}
+            onChange={(ids) => onUsagesChange(ids.length ? ids : undefined)}
+            searchLabel="Rechercher un usage..."
+            noResults="Aucun usage."
+            selectedCountLabel="usages sélectionnés"
+            allChoice={{ label: "Tous les usages", selected: allUsages, toggle: () => onUsagesChange(allUsages ? undefined : []) }}
+          />
+        </Field>
+      )}
+      <Field label="Compagnies" required
+        hint={companyIds === undefined ? "Sélectionnez au moins une compagnie ou « Toutes les compagnies »." : undefined}>
+        <CompanySelect companies={companies} value={companyIds} onChange={onCompaniesChange} />
+      </Field>
+    </div>
+  );
+}
+
+function TargetNotice({ target, payload, usages, companies }: {
+  target: TariffOperationTarget;
+  payload: BulkUpdateTarifUsageRequest;
+  usages: ReferenceOption[];
+  companies: ReferenceOption[];
+}) {
+  const scope = target.tarifIds.length
+    ? `${target.tarifIds.length} ${target.tarifIds.length === 1 ? "tarif coché" : "tarifs cochés"} uniquement`
+    : target.usageIds?.length === 0
+      ? "Tous les usages"
+      : target.usageIds?.map((id) => {
+        const usage = usages.find((option) => option.id === id);
+        return usage?.code || usage?.libelle || id;
+      }).join(", ");
+  const insurers = payload.compagnieIds?.length === 0
+    ? "Toutes les compagnies (ajustement commun)"
+    : payload.compagnieIds?.map((id) => companies.find((option) => option.id === id)?.libelle ?? id).join(", ");
+  const change = payload.typeOperation === "REINITIALISATION"
+    ? "Réinitialisation"
+    : payload.value
+      ? `${payload.sens === "BAISSE" ? "-" : "+"}${money(payload.value)} ${payload.typeCalcul === "POURCENTAGE" ? "%" : "DH"}`
+      : undefined;
+  const period = payload.dateDebut
+    ? `${formatIsoDate(payload.dateDebut)}${payload.dateFin ? ` au ${formatIsoDate(payload.dateFin)}` : " (sans date de fin)"}`
+    : undefined;
+  return (
+    <div className="break-words rounded-md border bg-muted/30 px-3 py-2 text-sm" aria-live="polite">
+      {[scope ?? "Usages à choisir", insurers ?? "Compagnies à choisir", change, period].filter(Boolean).join(" · ")}
     </div>
   );
 }
@@ -853,10 +956,13 @@ function TariffHistoryRows({ row, expanded, onToggle }: { row: TarifUsageAdjustm
 
 function submitTariffOperation(
   payload: BulkUpdateTarifUsageRequest,
-  selectedIds: string[],
-  filterUsageId: string,
+  target: TariffOperationTarget,
   mutate: (payload: BulkUpdateTarifUsageRequest) => void
 ) {
+  if (!hasTariffOperationTarget(target)) {
+    toast.error("Choisissez les usages à traiter ou sélectionnez « Tous les usages ».");
+    return;
+  }
   if (payload.compagnieIds === undefined) {
     toast.error("Choisissez toutes les compagnies ou sélectionnez au moins une compagnie.");
     return;
@@ -864,8 +970,8 @@ function submitTariffOperation(
   const parsed = bulkTarifUsageSchema.safeParse({
     ...payload,
     dateFin: payload.dateFin || undefined,
-    tarifIds: selectedIds.length ? selectedIds : undefined,
-    usageIds: selectedIds.length ? undefined : filterUsageId ? [filterUsageId] : undefined,
+    tarifIds: target.tarifIds.length ? target.tarifIds : undefined,
+    usageIds: target.tarifIds.length ? undefined : target.usageIds,
   });
   if (!parsed.success) {
     toast.error(parsed.error.issues[0]?.message ?? "Opération incomplète");

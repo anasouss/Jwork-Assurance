@@ -62,6 +62,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -82,7 +83,7 @@ public class DevisPdfService {
     private static final DeviceRgb ASSISTANCE_BG = new DeviceRgb(255, 248, 220);
     private static final DeviceRgb ASSISTANCE_VALUE_BG = new DeviceRgb(252, 250, 238);
     private static final float TARIFF_FONT_SIZE = 8.5f;
-    private static final float MIN_AMOUNT_FONT_SIZE = 7.5f;
+    private static final float MIN_TARIFF_FONT_SIZE = 7.5f;
     private static final float CELL_WIDTH_ALLOWANCE = 9f;
     private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
@@ -284,39 +285,40 @@ public class DevisPdfService {
                 garantiesByRemorque, assistanceProductsByVehicule, codes, showPfOrPtc, showInsuredSeats,
                 showEnergy, hasDcCapitalColumn, totalAmountByVehicule, totalAmountByRemorque, grandTotal);
         int totalColumns = columns.size();
-        int valuesStart = totalColumns - 1 - guaranteeColumnsCount - valuesColumnsCount;
         float horizontalMargins = document.getLeftMargin() + document.getRightMargin();
-        PageSize pageSize = fitTariffColumns(columns, horizontalMargins);
-        document.getPdfDocument().setDefaultPageSize(pageSize);
-        float availableWidth = pageSize.getWidth() - horizontalMargins;
+        TariffTableFit fit = fitTariffColumns(columns, horizontalMargins);
+        document.getPdfDocument().setDefaultPageSize(fit.pageSize());
+        float availableWidth = fit.pageSize().getWidth() - horizontalMargins;
 
-        Table table = new Table(UnitValue.createPointArray(tariffColumnWidths(columns, availableWidth)))
+        Table table = new Table(UnitValue.createPointArray(tariffColumnWidths(columns, availableWidth, fit.fontSize())))
                 .setWidth(availableWidth).setFixedLayout();
-        table.addHeaderCell(headerCell("Usage", 2, 1));
-        table.addHeaderCell(headerCell("Marque", 2, 1));
-        table.addHeaderCell(headerCell("N°\nd'immatric", 2, 1));
-        table.addHeaderCell(headerCell("Date de\nMC", 2, 1));
+        Consumer<Cell> header = cell -> table.addHeaderCell(cell.setFontSize(fit.fontSize()));
+        Consumer<Cell> body = cell -> table.addCell(cell.setFontSize(fit.fontSize()));
+        header.accept(headerCell("Usage", 2, 1));
+        header.accept(headerCell("Marque", 2, 1));
+        header.accept(headerCell("N°\nd'immatric", 2, 1));
+        header.accept(headerCell("Date de\nMC", 2, 1));
         if (showPfOrPtc) {
-            table.addHeaderCell(headerCell("PF/PTC", 2, 1));
+            header.accept(headerCell("PF/PTC", 2, 1));
         }
         if (showInsuredSeats) {
-            table.addHeaderCell(stackedHeaderCell("Nbre", "Places", 2, 1));
+            header.accept(stackedHeaderCell("Nbre", "Places", 2, 1));
         }
         if (showEnergy) {
-            table.addHeaderCell(headerCell("ENERGIE", 2, 1));
+            header.accept(headerCell("ENERGIE", 2, 1));
         }
-        table.addHeaderCell(headerCell("VALEURS", 1, valuesColumnsCount));
-        table.addHeaderCell(headerCell("GARANTIES ASSURÉES", 1, guaranteeColumnsCount).setBackgroundColor(GUARANTEE_GROUP_BG));
-        table.addHeaderCell(headerCell("Montant total", 2, 1));
+        header.accept(headerCell("VALEURS", 1, valuesColumnsCount));
+        header.accept(headerCell("GARANTIES ASSURÉES", 1, guaranteeColumnsCount).setBackgroundColor(GUARANTEE_GROUP_BG));
+        header.accept(headerCell("Montant total", 2, 1));
 
-        table.addHeaderCell(headerCell("Valeur à\nNeuf", 1, 1));
-        table.addHeaderCell(headerCell("Valeur\nVénale", 1, 1));
-        table.addHeaderCell(headerCell("Valeur des\nglaces", 1, 1));
+        header.accept(headerCell("Valeur à\nNeuf", 1, 1));
+        header.accept(headerCell("Valeur\nVénale", 1, 1));
+        header.accept(headerCell("Valeur des\nglaces", 1, 1));
         if (hasDcCapitalColumn) {
-            table.addHeaderCell(headerCell("Capital\nDC", 1, 1));
+            header.accept(headerCell("Capital\nDC", 1, 1));
         }
         for (String code : codes) {
-            table.addHeaderCell(guaranteeCodeHeaderCell(code));
+            header.accept(guaranteeCodeHeaderCell(code));
         }
 
         for (int rowIndex = 0; rowIndex < vehicules.size(); rowIndex++) {
@@ -328,42 +330,42 @@ public class DevisPdfService {
                     .collect(Collectors.groupingBy(g -> g.getGarantie().getCode().toUpperCase(Locale.ROOT)));
             BigDecimal vehicleTotal = totalAmountByVehicule.getOrDefault(vehicule.getId(), BigDecimal.ZERO);
 
-            table.addCell(valueCell(usageLabel(vehicule), TextAlignment.LEFT, rowBackground));
-            table.addCell(valueCell(vehicule.getMarque() != null ? value(vehicule.getMarque().getLibelle(), "") : "", TextAlignment.LEFT, rowBackground));
-            table.addCell(valueCell(value(vehicule.getImmatriculation(), ""), TextAlignment.CENTER, rowBackground));
-            table.addCell(valueCell(formatDate(vehicule.getDatePremiereCirculation()), TextAlignment.CENTER, rowBackground));
+            body.accept(valueCell(usageLabel(vehicule), TextAlignment.LEFT, rowBackground));
+            body.accept(valueCell(vehicule.getMarque() != null ? value(vehicule.getMarque().getLibelle(), "") : "", TextAlignment.LEFT, rowBackground));
+            body.accept(valueCell(value(vehicule.getImmatriculation(), ""), TextAlignment.CENTER, rowBackground));
+            body.accept(valueCell(formatDate(vehicule.getDatePremiereCirculation()), TextAlignment.CENTER, rowBackground));
             if (showPfOrPtc) {
-                table.addCell(valueCell(pfOrPtc(vehicule), TextAlignment.CENTER, rowBackground));
+                body.accept(valueCell(pfOrPtc(vehicule), TextAlignment.CENTER, rowBackground));
             }
             if (showInsuredSeats) {
-                table.addCell(valueCell(value(vehicule.getNombrePlaces(), ""), TextAlignment.CENTER, rowBackground));
+                body.accept(valueCell(value(vehicule.getNombrePlaces(), ""), TextAlignment.CENTER, rowBackground));
             }
             if (showEnergy) {
-                table.addCell(valueCell(value(vehicule.getCarburant(), "").toUpperCase(Locale.ROOT), TextAlignment.CENTER, rowBackground));
+                body.accept(valueCell(value(vehicule.getCarburant(), "").toUpperCase(Locale.ROOT), TextAlignment.CENTER, rowBackground));
             }
-            table.addCell(amountCell(formatInsuredValueOrEmpty(vehicule.getValeurNeuf()), rowBackground, normal, columns.get(valuesStart)));
-            table.addCell(amountCell(formatInsuredValueOrEmpty(vehicule.getValeurVenale()), rowBackground, normal, columns.get(valuesStart + 1)));
-            table.addCell(amountCell(formatInsuredValueOrEmpty(vehicule.getValeurGlace()), rowBackground, normal, columns.get(valuesStart + 2)));
+            body.accept(amountCell(formatInsuredValueOrEmpty(vehicule.getValeurNeuf()), rowBackground, normal));
+            body.accept(amountCell(formatInsuredValueOrEmpty(vehicule.getValeurVenale()), rowBackground, normal));
+            body.accept(amountCell(formatInsuredValueOrEmpty(vehicule.getValeurGlace()), rowBackground, normal));
             if (hasDcCapitalColumn) {
-                table.addCell(amountCell(formatInsuredValueOrEmpty(capitalFor(byCode.get("DC"))), rowBackground, normal, columns.get(valuesStart + 3)));
+                body.accept(amountCell(formatInsuredValueOrEmpty(capitalFor(byCode.get("DC"))), rowBackground, normal));
             }
 
             for (String code : codes) {
                 if ("-".equals(code)) {
-                    table.addCell(valueCell("-", TextAlignment.CENTER, rowBackground));
+                    body.accept(valueCell("-", TextAlignment.CENTER, rowBackground));
                     continue;
                 }
                 if ("ASSISTANCE".equals(code)) {
                     Set<String> productNames = assistanceProductsByVehicule.get(vehicule.getId());
                     String text = productNames == null || productNames.isEmpty() ? "" : String.join(" / ", productNames);
-                    table.addCell(valueCell(text, TextAlignment.CENTER, text.isBlank() ? rowBackground : ASSISTANCE_VALUE_BG));
+                    body.accept(valueCell(text, TextAlignment.CENTER, text.isBlank() ? rowBackground : ASSISTANCE_VALUE_BG));
                     continue;
                 }
                 List<ContratGarantie> guaranteeDetails = byCode.get(code);
                 boolean selected = guaranteeDetails != null && !guaranteeDetails.isEmpty();
-                table.addCell(guaranteeStateCell(selected ? markerFor(code, guaranteeDetails) : "", rowBackground));
+                body.accept(guaranteeStateCell(selected ? markerFor(code, guaranteeDetails) : "", rowBackground));
             }
-            table.addCell(amountCell(formatPremiumAmount(vehicleTotal), rowBackground, bold, columns.get(totalColumns - 1)));
+            body.accept(amountCell(formatPremiumAmount(vehicleTotal), rowBackground, bold));
         }
 
         for (int index = 0; index < remorques.size(); index++) {
@@ -372,37 +374,37 @@ public class DevisPdfService {
             Map<String, List<ContratGarantie>> byCode = garantiesByRemorque.getOrDefault(remorque.getId(), List.of())
                     .stream().filter(this::isSelectedGarantie)
                     .collect(Collectors.groupingBy(g -> g.getGarantie().getCode().toUpperCase(Locale.ROOT)));
-            table.addCell(valueCell(trailerUsageLabel(remorque), TextAlignment.LEFT, background));
-            table.addCell(valueCell(remorque.getMarque() == null ? "" : safe(remorque.getMarque().getLibelle()), TextAlignment.LEFT, background));
-            table.addCell(valueCell(safe(remorque.getImmatriculation()), TextAlignment.CENTER, background));
-            table.addCell(valueCell(formatDate(remorque.getDateMiseEnCirculation()), TextAlignment.CENTER, background));
+            body.accept(valueCell(trailerUsageLabel(remorque), TextAlignment.LEFT, background));
+            body.accept(valueCell(remorque.getMarque() == null ? "" : safe(remorque.getMarque().getLibelle()), TextAlignment.LEFT, background));
+            body.accept(valueCell(safe(remorque.getImmatriculation()), TextAlignment.CENTER, background));
+            body.accept(valueCell(formatDate(remorque.getDateMiseEnCirculation()), TextAlignment.CENTER, background));
             if (showPfOrPtc) {
-                table.addCell(valueCell(safe(remorque.getPtc()), TextAlignment.CENTER, background));
+                body.accept(valueCell(safe(remorque.getPtc()), TextAlignment.CENTER, background));
             }
             if (showInsuredSeats) {
-                table.addCell(valueCell("", TextAlignment.CENTER, background));
+                body.accept(valueCell("", TextAlignment.CENTER, background));
             }
             if (showEnergy) {
-                table.addCell(valueCell("", TextAlignment.CENTER, background));
+                body.accept(valueCell("", TextAlignment.CENTER, background));
             }
-            table.addCell(new Cell(1, 3)
+            body.accept(new Cell(1, 3)
                     .add(new Paragraph("Valeur assurée : " + unbrokenAmount(formatInsuredValueOrEmpty(remorque.getValeurAssuree()))))
-                    .setFontSize(8.5f).setTextAlignment(TextAlignment.CENTER)
+                    .setTextAlignment(TextAlignment.CENTER)
                     .setBorder(new SolidBorder(TABLE_BORDER, 1)).setPadding(3)
                     .setBackgroundColor(background == null ? new DeviceRgb(255, 255, 255) : background));
             if (hasDcCapitalColumn) {
-                table.addCell(amountCell(formatInsuredValueOrEmpty(capitalFor(byCode.get("DC"))), background, normal, columns.get(valuesStart + 3)));
+                body.accept(amountCell(formatInsuredValueOrEmpty(capitalFor(byCode.get("DC"))), background, normal));
             }
             for (String code : codes) {
                 List<ContratGarantie> details = byCode.get(code);
-                table.addCell(guaranteeStateCell(details == null ? "" : markerFor(code, details), background));
+                body.accept(guaranteeStateCell(details == null ? "" : markerFor(code, details), background));
             }
             BigDecimal amount = totalAmountByRemorque.getOrDefault(remorque.getId(), BigDecimal.ZERO);
-            table.addCell(amountCell(formatPremiumAmount(amount), background, bold, columns.get(totalColumns - 1)));
+            body.accept(amountCell(formatPremiumAmount(amount), background, bold));
         }
-        table.addCell(new Cell(1, totalColumns - 1).add(new Paragraph("TOTAL GENERAL").setBold())
+        body.accept(new Cell(1, totalColumns - 1).add(new Paragraph("TOTAL GENERAL").setBold())
                 .setTextAlignment(TextAlignment.CENTER).setBorder(new SolidBorder(TABLE_BORDER, 1.2f)));
-        table.addCell(amountCell(formatPremiumAmount(grandTotal), null, bold, columns.get(totalColumns - 1)));
+        body.accept(amountCell(formatPremiumAmount(grandTotal), null, bold));
         return table;
     }
 
@@ -433,7 +435,13 @@ public class DevisPdfService {
                 new TariffColumn(normal.getWidth("00/00/0000", TARIFF_FONT_SIZE) + CELL_WIDTH_ALLOWANCE, 0.6f)));
         if (showPfOrPtc) columns.add(new TariffColumn(bold.getWidth("PF/PTC", TARIFF_FONT_SIZE) + CELL_WIDTH_ALLOWANCE, 0.4f));
         if (showInsuredSeats) columns.add(new TariffColumn(38f, 0.4f));
-        if (showEnergy) columns.add(new TariffColumn(bold.getWidth("ENERGIE", TARIFF_FONT_SIZE) + CELL_WIDTH_ALLOWANCE, 0.6f));
+        if (showEnergy) {
+            TariffColumn energy = new TariffColumn(bold.getWidth("ENERGIE", TARIFF_FONT_SIZE) + CELL_WIDTH_ALLOWANCE, 0.6f);
+            vehicles.stream().map(vehicle -> safe(vehicle.getCarburant()).toUpperCase(Locale.ROOT))
+                    .flatMap(label -> Arrays.stream(label.split("\\s+")))
+                    .forEach(word -> energy.measureText(normal, word));
+            columns.add(energy);
+        }
 
         TariffColumn newValue = new TariffColumn(42f, 0.8f);
         TariffColumn marketValue = new TariffColumn(42f, 0.8f);
@@ -482,7 +490,7 @@ public class DevisPdfService {
             columns.add(new TariffColumn(Math.max(16f, minimum), 0.15f));
         }
         float groupWidth = (float) columns.subList(guaranteesStart, columns.size()).stream()
-                .mapToDouble(TariffColumn::width).sum();
+                .mapToDouble(column -> column.width(TARIFF_FONT_SIZE)).sum();
         float groupMinimum = bold.getWidth("GARANTIES", TARIFF_FONT_SIZE) + CELL_WIDTH_ALLOWANCE;
         columns.get(guaranteesStart).minimum += Math.max(0, groupMinimum - groupWidth);
         Stream.concat(vehicleTotals.values().stream(), trailerTotals.values().stream())
@@ -492,37 +500,33 @@ public class DevisPdfService {
         return columns;
     }
 
-    private PageSize fitTariffColumns(List<TariffColumn> columns, float margins) {
+    private record TariffTableFit(PageSize pageSize, float fontSize) {}
+
+    private TariffTableFit fitTariffColumns(List<TariffColumn> columns, float margins) {
         PageSize a4 = PageSize.A4.rotate();
-        if (minimumTariffWidth(columns) <= a4.getWidth() - margins) return a4;
-
-        // Only reduce a monetary column when doing so actually frees space.
-        while (minimumTariffWidth(columns) > a4.getWidth() - margins) {
-            TariffColumn candidate = columns.stream()
-                    .filter(column -> column.fontSize > MIN_AMOUNT_FONT_SIZE && column.shrinkableWidth() > 0)
-                    .max(Comparator.comparingDouble(TariffColumn::shrinkableWidth)).orElse(null);
-            if (candidate == null) break;
-            candidate.fontSize -= 0.25f;
+        for (float size = TARIFF_FONT_SIZE; size >= MIN_TARIFF_FONT_SIZE; size -= 0.25f) {
+            if (minimumTariffWidth(columns, size) <= a4.getWidth() - margins) {
+                return new TariffTableFit(a4, size);
+            }
         }
-        if (minimumTariffWidth(columns) <= a4.getWidth() - margins) return a4;
 
-        columns.forEach(column -> column.fontSize = TARIFF_FONT_SIZE);
         PageSize a3 = PageSize.A3.rotate();
-        float requiredWidth = minimumTariffWidth(columns) + margins;
-        return requiredWidth <= a3.getWidth() ? a3 : new PageSize((float) Math.ceil(requiredWidth), a3.getHeight());
+        float requiredWidth = minimumTariffWidth(columns, TARIFF_FONT_SIZE) + margins;
+        PageSize widerPage = requiredWidth <= a3.getWidth() ? a3 : new PageSize((float) Math.ceil(requiredWidth), a3.getHeight());
+        return new TariffTableFit(widerPage, TARIFF_FONT_SIZE);
     }
 
-    private static float minimumTariffWidth(List<TariffColumn> columns) {
-        return (float) columns.stream().mapToDouble(TariffColumn::width).sum();
+    private static float minimumTariffWidth(List<TariffColumn> columns, float fontSize) {
+        return (float) columns.stream().mapToDouble(column -> column.width(fontSize)).sum();
     }
 
-    private static float[] tariffColumnWidths(List<TariffColumn> columns, float width) {
-        float remainder = Math.max(0f, width - minimumTariffWidth(columns));
+    private static float[] tariffColumnWidths(List<TariffColumn> columns, float width, float fontSize) {
+        float remainder = Math.max(0f, width - minimumTariffWidth(columns, fontSize));
         float totalWeight = (float) columns.stream().mapToDouble(column -> column.weight).sum();
         float[] widths = new float[columns.size()];
         for (int i = 0; i < widths.length; i++) {
             TariffColumn column = columns.get(i);
-            widths[i] = column.width() + remainder * column.weight / totalWeight;
+            widths[i] = column.width(fontSize) + remainder * column.weight / totalWeight;
         }
         return widths;
     }
@@ -530,8 +534,7 @@ public class DevisPdfService {
     private static final class TariffColumn {
         private float minimum;
         private final float weight;
-        private float measuredAmount;
-        private float fontSize = TARIFF_FONT_SIZE;
+        private float measuredText;
 
         private TariffColumn(float minimum, float weight) {
             this.minimum = minimum;
@@ -539,22 +542,20 @@ public class DevisPdfService {
         }
 
         private void measureAmount(PdfFont font, String amount) {
-            if (!amount.isBlank()) {
-                measuredAmount = Math.max(measuredAmount, font.getWidth(unbrokenAmount(amount), 1f));
-            }
+            measureText(font, unbrokenAmount(amount));
         }
 
-        private float width() {
-            return Math.max(minimum, measuredAmount * fontSize + CELL_WIDTH_ALLOWANCE);
+        private void measureText(PdfFont font, String text) {
+            measuredText = Math.max(measuredText, font.getWidth(text, 1f));
         }
 
-        private float shrinkableWidth() {
-            return width() - Math.max(minimum, measuredAmount * MIN_AMOUNT_FONT_SIZE + CELL_WIDTH_ALLOWANCE);
+        private float width(float fontSize) {
+            return Math.max(minimum, measuredText * fontSize + CELL_WIDTH_ALLOWANCE);
         }
     }
 
-    private Cell amountCell(String text, DeviceRgb background, PdfFont font, TariffColumn column) {
-        return valueCell(unbrokenAmount(text), TextAlignment.RIGHT, background).setFont(font).setFontSize(column.fontSize);
+    private Cell amountCell(String text, DeviceRgb background, PdfFont font) {
+        return valueCell(unbrokenAmount(text), TextAlignment.RIGHT, background).setFont(font);
     }
 
     private static String unbrokenAmount(String amount) {

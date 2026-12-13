@@ -22,6 +22,7 @@ import com.assurance.repository.ContratRepository;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.rendering.PDFRenderer;
 import org.apache.pdfbox.text.PDFTextStripper;
+import org.apache.pdfbox.text.TextPosition;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -33,8 +34,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Optional;
+import java.util.TreeSet;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -200,7 +203,7 @@ class DevisPdfServiceTest {
         vehicle.setValeurNeuf(new BigDecimal("1731720.76"));
         vehicle.setValeurVenale(new BigDecimal("731730.76"));
         vehicle.setValeurGlace(new BigDecimal("60000"));
-        vehicle.setCarburant("DIESEL");
+        vehicle.setCarburant("ESSENCE");
         vehicle.setPuissanceFiscale("12");
         for (String code : List.of("RC", "V", "I", "BG", "DC", "DR", "RVE", "RF")) {
             addCoverage(vehicle, code);
@@ -208,7 +211,7 @@ class DevisPdfServiceTest {
         contrat.getAssistances().add(AssistanceContrat.builder().vehicule(vehicle).contrat(contrat)
                 .produit("F3-PREMIUM FL").primeTotale(new BigDecimal("355")).build());
         assertTariffLayout("devis-amounts", 842f, "1 731 720,76", "731 730,76", "60 000,00", "30 000,00", "1 555,00",
-                "REMORQUE KRONE", "12/06/2024", "F3-PREMIUM FL");
+                "REMORQUE KRONE", "12/06/2024", "ESSENCE", "F3-PREMIUM FL");
     }
 
     @Test
@@ -224,10 +227,26 @@ class DevisPdfServiceTest {
     private void assertTariffLayout(String name, float expectedPageWidth, String... amountsOnOneLine) throws Exception {
         byte[] bytes = service.generate(1L, 10L, null);
         try (PDDocument pdf = PDDocument.load(bytes)) {
-            var stripper = new PDFTextStripper();
+            var fontSizesByRow = new HashMap<Float, TreeSet<Float>>();
+            var rowText = new HashMap<Float, StringBuilder>();
+            var stripper = new PDFTextStripper() {
+                @Override
+                protected void writeString(String text, List<TextPosition> positions) throws java.io.IOException {
+                    for (TextPosition position : positions) {
+                        float y = position.getYDirAdj();
+                        fontSizesByRow.computeIfAbsent(y, ignored -> new TreeSet<>()).add(position.getFontSize());
+                        rowText.computeIfAbsent(y, ignored -> new StringBuilder()).append(position.getUnicode());
+                    }
+                    super.writeString(text, positions);
+                }
+            };
             stripper.setSortByPosition(true);
             String text = stripper.getText(pdf).replace('\u00a0', ' ');
             assertThat(text).contains(amountsOnOneLine);
+            var vehicleRow = rowText.entrySet().stream()
+                    .filter(row -> row.getValue().toString().contains("VEHICLE-001")).findFirst().orElseThrow();
+            assertThat(fontSizesByRow.get(vehicleRow.getKey())).singleElement()
+                    .satisfies(size -> assertThat(size).isBetween(7.5f, 8.5f));
             assertThat(pdf.getPage(0).getMediaBox().getWidth()).isEqualTo(expectedPageWidth,
                     org.assertj.core.data.Offset.offset(1f));
             Files.write(previews.resolve(name + ".pdf"), bytes);

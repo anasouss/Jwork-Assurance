@@ -10,6 +10,7 @@ import com.assurance.exception.ResourceNotFoundException;
 
 import com.assurance.dto.request.DevisPdfFilterRequest;
 import com.assurance.dto.response.QuittanceResponse;
+import com.assurance.entity.AssistanceContrat;
 import com.assurance.entity.Contrat;
 import com.assurance.entity.ContratGarantie;
 import com.assurance.entity.Garantie;
@@ -182,7 +183,8 @@ class DevisPdfServiceTest {
         byte[] bytes = service.generate(1L, 10L, null);
         try (PDDocument pdf = PDDocument.load(bytes)) {
             assertThat(pdf.getNumberOfPages()).isGreaterThan(1);
-            assertThat(new PDFTextStripper().getText(pdf)).contains("TRAILER-070", "TOTAL GENERAL", "15 000,00")
+            assertThat(new PDFTextStripper().getText(pdf).replace('\u00a0', ' '))
+                    .contains("TRAILER-070", "TOTAL GENERAL", "15 000,00")
                     .doesNotContain("TOTAL VEHICULES", "TOTAL REMORQUES");
             for (int page = 0; page < pdf.getNumberOfPages(); page++) {
                 assertThat(pdf.getPage(page).getMediaBox().getWidth()).isGreaterThan(pdf.getPage(page).getMediaBox().getHeight());
@@ -190,6 +192,53 @@ class DevisPdfServiceTest {
                         previews.resolve("devis-multipage-" + page + ".png").toFile());
             }
         }
+    }
+
+    @Test
+    void fitsAmountsOnOneLineWithManyGuaranteesInLandscapeA4() throws Exception {
+        var vehicle = contrat.getVehicules().iterator().next();
+        vehicle.setValeurNeuf(new BigDecimal("1731720.76"));
+        vehicle.setValeurVenale(new BigDecimal("731730.76"));
+        vehicle.setValeurGlace(new BigDecimal("60000"));
+        vehicle.setCarburant("DIESEL");
+        vehicle.setPuissanceFiscale("12");
+        for (String code : List.of("RC", "V", "I", "BG", "DC", "DR", "RVE", "RF")) {
+            addCoverage(vehicle, code);
+        }
+        contrat.getAssistances().add(AssistanceContrat.builder().vehicule(vehicle).contrat(contrat)
+                .produit("F3-PREMIUM FL").primeTotale(new BigDecimal("355")).build());
+        assertTariffLayout("devis-amounts", 842f, "1 731 720,76", "731 730,76", "60 000,00", "30 000,00", "1 555,00",
+                "REMORQUE KRONE", "12/06/2024", "F3-PREMIUM FL");
+    }
+
+    @Test
+    void widensAnOverfullTableWithoutSplittingItsAmounts() throws Exception {
+        var vehicle = contrat.getVehicules().iterator().next();
+        vehicle.setValeurNeuf(new BigDecimal("99999999999.99"));
+        for (int i = 1; i <= 26; i++) {
+            addCoverage(vehicle, "G" + i);
+        }
+        assertTariffLayout("devis-wide", 1191f, "99 999 999 999,99", "1 200,00");
+    }
+
+    private void assertTariffLayout(String name, float expectedPageWidth, String... amountsOnOneLine) throws Exception {
+        byte[] bytes = service.generate(1L, 10L, null);
+        try (PDDocument pdf = PDDocument.load(bytes)) {
+            var stripper = new PDFTextStripper();
+            stripper.setSortByPosition(true);
+            String text = stripper.getText(pdf).replace('\u00a0', ' ');
+            assertThat(text).contains(amountsOnOneLine);
+            assertThat(pdf.getPage(0).getMediaBox().getWidth()).isEqualTo(expectedPageWidth,
+                    org.assertj.core.data.Offset.offset(1f));
+            Files.write(previews.resolve(name + ".pdf"), bytes);
+            ImageIO.write(new PDFRenderer(pdf).renderImageWithDPI(0, 130), "png", previews.resolve(name + ".png").toFile());
+        }
+    }
+
+    private void addCoverage(Vehicule vehicle, String code) {
+        var coverage = Garantie.builder().code(code).libelle(code).build();
+        contrat.getGaranties().add(ContratGarantie.builder().contrat(contrat).vehicule(vehicle)
+                .garantie(coverage).prime(BigDecimal.TEN).capital(new BigDecimal("30000")).build());
     }
 
     @Test

@@ -347,16 +347,16 @@ function GrilleTarifaireConfigurator({
         </div>
       </div>
 
-      <div className="@container min-w-0 rounded-md border">
+      <div className="@container min-w-0 rounded-md border bg-white dark:bg-card">
         <div className="flex items-center justify-between border-b px-3 py-2">
           <div className="text-sm font-semibold text-blue-600">Garanties véhicule</div>
           {activeUsage ? <Badge variant="outline">{activeUsage.code ? `Usage ${activeUsage.code}` : activeUsage.libelle}</Badge> : null}
         </div>
         <table className="block w-full table-fixed border-collapse text-sm @min-[50rem]:table">
-          <TableHeader className="hidden @min-[50rem]:table-header-group">
+          <TableHeader className="hidden bg-muted/50 @min-[50rem]:table-header-group">
             <TableRow>
               <TableHead scope="col">Garantie</TableHead>
-              <TableHead scope="col" className="w-32 text-center">Mode</TableHead>
+              <TableHead scope="col" className="w-32 text-left">Mode</TableHead>
               <TableHead scope="col" className="w-[11%] whitespace-normal py-2 text-center leading-tight">Taux de<br />valeur</TableHead>
               <TableHead scope="col" className="w-[11%] whitespace-normal py-2 text-center leading-tight">Taux<br />franchise</TableHead>
               <TableHead scope="col" className="w-[12%] whitespace-normal py-2 text-center leading-tight">Franchise<br />minimale</TableHead>
@@ -545,13 +545,13 @@ function PersonnesLinesTable({
   loading: boolean;
 }) {
   return (
-    <div className="@container min-w-0 rounded-md border">
+    <div className="@container min-w-0 rounded-md border bg-white dark:bg-card">
       <div className="flex items-center justify-between gap-3 border-b px-3 py-2">
         <div className="text-sm font-semibold text-blue-600">Garanties personnes</div>
         {activeUsage ? <Badge variant="outline">{activeUsage.code ? `Usage ${activeUsage.code}` : activeUsage.libelle}</Badge> : null}
       </div>
       <table className="block w-full table-fixed border-collapse text-sm @min-[65rem]:table">
-        <TableHeader className="hidden @min-[65rem]:table-header-group">
+        <TableHeader className="hidden bg-muted/50 @min-[65rem]:table-header-group">
           <TableRow>
             <TableHead scope="col" className="w-20">Garantie</TableHead>
             <TableHead scope="col" className="w-[13%]">Formule</TableHead>

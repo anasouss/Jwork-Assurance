@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Save, Trash2 } from "lucide-react";
 import { toast } from "@/lib/toast";
@@ -9,7 +9,7 @@ import { PermissionButton } from "@/components/shared/permission-button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { pricingApi } from "../api/pricing";
 import { referenceApi } from "../api/references";
 import { MoneyInput } from "./MoneyInput";
@@ -261,7 +261,7 @@ export function GrilleTarifaireConfigurator({
   };
 
   return (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <div className="rounded-md border bg-card p-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -291,27 +291,26 @@ export function GrilleTarifaireConfigurator({
         </div>
       </div>
 
-      <div className="rounded-md border">
+      <div className="@container min-w-0 rounded-md border">
         <div className="flex items-center justify-between border-b px-3 py-2">
           <div className="text-sm font-semibold text-blue-600">Garanties véhicule</div>
           {activeUsage ? <Badge variant="outline">{activeUsage.code ? `Usage ${activeUsage.code}` : activeUsage.libelle}</Badge> : null}
         </div>
-        <Table>
-          <TableHeader>
+        <table className="block w-full table-fixed border-collapse text-sm @min-[50rem]:table">
+          <TableHeader className="hidden @min-[50rem]:table-header-group">
             <TableRow>
-              <TableHead className="w-10">#</TableHead>
-              <TableHead>Garantie</TableHead>
-              <TableHead className="min-w-32">Mode</TableHead>
-              <TableHead className="min-w-32 text-right">Taux de valeur</TableHead>
-              <TableHead className="min-w-32 text-right">Taux franchise</TableHead>
-              <TableHead className="min-w-32 text-right">Franchise minimale</TableHead>
-              <TableHead className="min-w-32 text-right">Capital</TableHead>
-              <TableHead className="min-w-32 text-right">Prime</TableHead>
-              <TableHead className="w-16 text-right"></TableHead>
+              <TableHead scope="col">Garantie</TableHead>
+              <TableHead scope="col" className="w-32">Mode</TableHead>
+              <TableHead scope="col" className="w-[11%] whitespace-normal py-2 text-center leading-tight">Taux de<br />valeur</TableHead>
+              <TableHead scope="col" className="w-[11%] whitespace-normal py-2 text-center leading-tight">Taux<br />franchise</TableHead>
+              <TableHead scope="col" className="w-[12%] whitespace-normal py-2 text-center leading-tight">Franchise<br />minimale</TableHead>
+              <TableHead scope="col" className="w-[12%] text-center">Capital</TableHead>
+              <TableHead scope="col" className="w-[11%] text-right">Prime</TableHead>
+              <TableHead scope="col" aria-label="Actions" className="w-10" />
             </TableRow>
           </TableHeader>
-          <TableBody>
-            {configurationLoading ? <TableRowsSkeleton rows={6} colSpan={9} /> : null}
+          <TableBody className="block @min-[50rem]:table-row-group">
+            {configurationLoading ? <TableRowsSkeleton rows={6} colSpan={8} cellClassName="block px-3 py-3 @min-[50rem]:table-cell" /> : null}
             {!configurationLoading ? draftGroups.map(({ garantie, drafts: groupDrafts }) => {
               const baseDraft = groupDrafts.find((draft) => draft.baseRow) ?? emptyDraft(garantie);
               const mode = baseDraft.modeTarification || defaultMode(garantie);
@@ -324,18 +323,23 @@ export function GrilleTarifaireConfigurator({
               return allDrafts.map((draft, index) => {
                 const rowMode = draft.modeTarification || defaultMode(garantie);
                 return (
-                  <TableRow key={draft.localKey}>
+                  <TableRow
+                    key={draft.localKey}
+                    className="grid grid-cols-1 gap-x-3 gap-y-2 px-3 py-3 @min-[24rem]:grid-cols-2 @min-[40rem]:grid-cols-3 @min-[50rem]:table-row"
+                  >
                     {index === 0 ? (
-                      <>
-                        <TableCell rowSpan={allDrafts.length} className="align-middle">
-                          <Checkbox checked={enabled} onCheckedChange={(checked) => setVehicleGarantieEnabled(garantie, baseDraft, checked === true)} />
-                        </TableCell>
-                        <TableCell rowSpan={allDrafts.length} className="align-middle font-semibold">
-                          {garantieLabel(garantie)}
-                        </TableCell>
-                      </>
+                      <TableCell rowSpan={allDrafts.length} className="col-span-full min-w-0 whitespace-normal p-0 align-top @min-[50rem]:px-2 @min-[50rem]:py-4">
+                        <label className="flex min-w-0 items-start gap-2 font-semibold">
+                          <Checkbox
+                            className="mt-0.5 shrink-0"
+                            checked={enabled}
+                            onCheckedChange={(checked) => setVehicleGarantieEnabled(garantie, baseDraft, checked === true)}
+                          />
+                          <span className="[overflow-wrap:anywhere]">{garantieLabel(garantie)}</span>
+                        </label>
+                      </TableCell>
                     ) : null}
-                    <TableCell>
+                    <PricingDraftField label="Mode" vehicle>
                       <ModeCell
                         garantie={garantie}
                         value={rowMode}
@@ -347,49 +351,49 @@ export function GrilleTarifaireConfigurator({
                           }
                         }}
                       />
-                    </TableCell>
-                    <TableCell>
+                    </PricingDraftField>
+                    <PricingDraftField label="Taux de valeur" vehicle>
                       <NumberCell
                         disabled={!enabled || rowMode !== "TAUX"}
                         value={draft.taux}
                         onChange={(value) => updateDraft(draft.localKey, { taux: value })}
                       />
-                    </TableCell>
-                    <TableCell>
+                    </PricingDraftField>
+                    <PricingDraftField label="Taux franchise" vehicle>
                       <NumberCell
                         disabled={!enabled || !hasFranchise(garantie)}
                         value={draft.tauxFranchise}
                         onChange={(value) => updateDraft(draft.localKey, { tauxFranchise: value })}
                       />
-                    </TableCell>
-                    <TableCell>
+                    </PricingDraftField>
+                    <PricingDraftField label="Franchise minimale" vehicle>
                       <MoneyCell
                         disabled={!enabled || !hasFranchiseMinimale(garantie)}
                         value={draft.franchiseMinimale}
                         onChange={(value) => updateDraft(draft.localKey, { franchiseMinimale: value })}
                       />
-                    </TableCell>
-                    <TableCell>
+                    </PricingDraftField>
+                    <PricingDraftField label="Capital" vehicle>
                       <MoneyCell
                         disabled={!enabled || rowMode !== "CAPITAL"}
                         value={draft.capital}
                         onChange={(value) => updateDraft(draft.localKey, { capital: value })}
                       />
-                    </TableCell>
-                    <TableCell>
+                    </PricingDraftField>
+                    <PricingDraftField label="Prime" vehicle>
                       <MoneyCell
                         disabled={!enabled || (rowMode !== "CAPITAL" && rowMode !== "PRIME_FIXE")}
                         value={draft.prime}
                         onChange={(value) => updateDraft(draft.localKey, { prime: value })}
                       />
-                    </TableCell>
-                    <TableCell className="text-right">
+                    </PricingDraftField>
+                    <TableCell className={`col-span-full p-0 text-right @min-[50rem]:table-cell @min-[50rem]:px-1 ${index === 0 && !multiEntry ? "hidden" : ""}`}>
                       {index === 0 && multiEntry ? (
                         <Button
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className="text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700 dark:text-emerald-400 dark:hover:bg-emerald-950/30 dark:hover:text-emerald-300"
+                          className="size-8 text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700 dark:text-emerald-400 dark:hover:bg-emerald-950/30 dark:hover:text-emerald-300"
                           aria-label="Ajouter une ligne tarifaire"
                           title="Ajouter une ligne"
                           disabled={!enabled}
@@ -403,7 +407,7 @@ export function GrilleTarifaireConfigurator({
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                          className="size-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
                           aria-label="Supprimer la ligne tarifaire"
                           title="Supprimer la ligne"
                           disabled={!enabled}
@@ -418,7 +422,7 @@ export function GrilleTarifaireConfigurator({
               });
             }) : null}
           </TableBody>
-        </Table>
+        </table>
       </div>
 
       {usageAllowsGarantiesPersonne(activeUsage) ? (
@@ -531,23 +535,23 @@ function PersonnesLinesTable({
                       </label>
                     </TableCell>
                   ) : null}
-                  <PersonneDraftField label="Formule">
+                  <PricingDraftField label="Formule">
                       <Input
                         className="h-9 min-w-0 px-2"
                         disabled={!groupEnabled}
                         value={draft.formule ?? ""}
                         onChange={(event) => updateDraft(draft.localKey, { formule: event.target.value })}
                       />
-                  </PersonneDraftField>
+                  </PricingDraftField>
                   {PERSONNE_AMOUNT_COLUMNS.map(({ key, label }) => (
-                    <PersonneDraftField key={key} label={label}>
+                    <PricingDraftField key={key} label={label}>
                       <MoneyInput
                         className="h-9 min-w-0 px-2 text-right tabular-nums"
                         disabled={!groupEnabled}
                         value={draft[key]}
                         onValueChange={(value) => updateDraft(draft.localKey, { [key]: value })}
                       />
-                    </PersonneDraftField>
+                    </PricingDraftField>
                   ))}
                   <TableCell className={`col-span-full p-0 text-right @min-[65rem]:table-cell @min-[65rem]:px-1 ${index === 0 && !canAddFormula ? "hidden" : ""}`}>
                     {index === 0 && canAddFormula ? (
@@ -589,11 +593,17 @@ function PersonnesLinesTable({
   );
 }
 
-function PersonneDraftField({ label, children }: { label: string; children: React.ReactNode }) {
+function PricingDraftField({ label, children, vehicle = false }: {
+  label: string;
+  children: ReactNode;
+  vehicle?: boolean;
+}) {
+  const tablePadding = vehicle ? "@min-[50rem]:px-1.5 @min-[50rem]:py-2" : "@min-[65rem]:px-1.5 @min-[65rem]:py-2";
+  const hideLabel = vehicle ? "@min-[50rem]:sr-only" : "@min-[65rem]:sr-only";
   return (
-    <TableCell className="min-w-0 whitespace-normal p-0 @min-[65rem]:px-1.5 @min-[65rem]:py-2">
+    <TableCell className={`min-w-0 whitespace-normal p-0 ${tablePadding}`}>
       <label className="grid min-w-0 gap-1">
-        <span className="text-xs font-medium @min-[65rem]:sr-only">{label}</span>
+        <span className={`text-xs font-medium ${hideLabel}`}>{label}</span>
         {children}
       </label>
     </TableCell>
@@ -617,7 +627,7 @@ function ModeCell({
   }
   return (
     <Select value={value} disabled={disabled} onValueChange={onChange}>
-      <SelectTrigger className="h-9"><SelectValue placeholder="Mode" /></SelectTrigger>
+      <SelectTrigger className="h-9 min-w-0 gap-1 px-2 [&>div]:shrink-0"><SelectValue placeholder="Mode" /></SelectTrigger>
       <SelectContent>
         {modes.map((mode) => (
           <SelectItem key={mode} value={mode}>{modeLabel(mode)}</SelectItem>
@@ -666,7 +676,7 @@ function NumberCell({
     <Input
       type="text"
       inputMode="decimal"
-      className="h-9 min-w-28 text-right"
+      className="h-9 min-w-0 px-2 text-right tabular-nums"
       disabled={disabled}
       value={draftValue}
       onFocus={() => setFocused(true)}
@@ -692,7 +702,7 @@ function MoneyCell({
 }) {
   return (
     <MoneyInput
-      className="h-9 min-w-28 text-right"
+      className="h-9 min-w-0 px-2 text-right tabular-nums"
       disabled={disabled}
       value={value}
       onValueChange={onChange}

@@ -312,12 +312,15 @@ export function TariffGridSection({
       />
 
       <Sheet open={configuratorOpen} onOpenChange={setConfiguratorOpen}>
-        <SheetContent side="right" className="w-[min(96vw,1180px)] overflow-y-auto sm:max-w-none">
-          <SheetHeader>
+        <SheetContent
+          side="right"
+          className="inset-y-2 right-2 h-auto w-[min(calc(100%_-_1rem),1180px)] gap-0 overflow-hidden rounded-lg border shadow-xl sm:inset-y-3 sm:right-3 sm:w-[min(calc(100%_-_1.5rem),1180px)] sm:max-w-none"
+        >
+          <SheetHeader className="shrink-0 border-b pr-12">
             <SheetTitle>Configurer la grille</SheetTitle>
             <SheetDescription>{selectedGrille?.libelle ?? "Grille tarifaire"}</SheetDescription>
           </SheetHeader>
-          <div className="px-4 pb-4">
+          <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-4">
             {selectedGrille ? (
               <GrilleTarifaireConfigurator
                 grille={selectedGrille}

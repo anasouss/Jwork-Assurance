@@ -1,19 +1,24 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, Save, Trash2 } from "lucide-react";
+import { Check, ChevronsUpDown, Plus, RefreshCw, Save, Trash2 } from "lucide-react";
 import { toast } from "@/lib/toast";
+import { useAuthStore } from "@/store/auth-store";
 import { TableRowsSkeleton } from "@/components/shared";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { PermissionButton } from "@/components/shared/permission-button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { pricingApi } from "../api/pricing";
 import { referenceApi } from "../api/references";
 import { MoneyInput } from "./MoneyInput";
+import { configuredGridUsageIds } from "../utils/configured-grid-usages";
 import { numberValue, text, toNumber } from "../utils/format";
 import type {
   ReferenceOption,
@@ -63,6 +68,7 @@ export function GrilleTarifaireConfiguratorSheet({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         side="right"
+        overlayClassName="bg-black/35 backdrop-blur-[2px]"
         className="inset-y-2 right-2 h-auto w-[min(calc(100%_-_1rem),1180px)] gap-0 overflow-hidden rounded-lg border shadow-xl sm:inset-y-3 sm:right-3 sm:w-[min(calc(100%_-_1.5rem),1180px)] sm:max-w-none"
       >
         {grille ? (
@@ -116,7 +122,10 @@ function GrilleTarifaireConfigurator({
   onSaved,
 }: Props) {
   const queryClient = useQueryClient();
+  const canEdit = useAuthStore((state) => state.user?.permissions.includes("grille-tarifaire:update") ?? false);
   const [selectedUsageId, setSelectedUsageId] = useState("");
+  const [nextUsageId, setNextUsageId] = useState<string | null>(null);
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [drafts, setDrafts] = useState<MatrixLine[]>([]);
   const [personneDrafts, setPersonneDrafts] = useState<PersonneMatrixLine[]>([]);
 
@@ -137,23 +146,25 @@ function GrilleTarifaireConfigurator({
     [allowedUsageIds]
   );
 
-  const usageTabs = useMemo(() => {
-    if (allowedUsageSet) {
-      return usages.filter((usage) => allowedUsageSet.has(usage.id));
-    }
-    const usageIds = new Set<string>();
-    for (const ligne of lignes.data ?? []) {
-      if (ligne.usageId) usageIds.add(String(ligne.usageId));
-    }
-    for (const formule of formules.data ?? []) {
-      if (formule.usageId) usageIds.add(String(formule.usageId));
-    }
-    return usageIds.size ? usages.filter((usage) => usageIds.has(usage.id)) : usages;
-  }, [allowedUsageSet, formules.data, lignes.data, usages]);
-
-  const activeUsageId = selectedUsageId || usageTabs[0]?.id || "";
-  const activeUsage = usageTabs.find((usage) => usage.id === activeUsageId) ?? null;
+  const eligibleUsages = useMemo(
+    () => allowedUsageSet ? usages.filter((usage) => allowedUsageSet.has(usage.id)) : usages,
+    [allowedUsageSet, usages],
+  );
+  const configuredUsageIds = useMemo(
+    () => configuredGridUsageIds(lignes.data, formules.data),
+    [lignes.data, formules.data],
+  );
+  const configuredUsages = eligibleUsages.filter((usage) => configuredUsageIds.has(usage.id));
+  const activeUsage = eligibleUsages.find((usage) => usage.id === selectedUsageId)
+    ?? configuredUsages[0]
+    ?? (canEdit ? eligibleUsages[0] : undefined)
+    ?? null;
+  const activeUsageId = activeUsage?.id ?? "";
+  const editingNewUsage = Boolean(activeUsage && !configuredUsageIds.has(activeUsage.id));
+  const usageTabs = editingNewUsage && activeUsage ? [...configuredUsages, activeUsage] : configuredUsages;
+  const availableUsages = eligibleUsages.filter((usage) => !configuredUsageIds.has(usage.id) && usage.id !== activeUsageId);
   const configurationLoading = lignes.isLoading || formules.isLoading;
+  const configurationLoadFailed = lignes.isError || formules.isError;
   const vehicleGaranties = useMemo(
     () => garanties
       .filter(isConfigurableVehicleGarantie)
@@ -186,22 +197,17 @@ function GrilleTarifaireConfigurator({
   );
 
   useEffect(() => {
-    if (selectedUsageId && usageTabs.some((usage) => usage.id === selectedUsageId)) {
-      return;
-    }
-    setSelectedUsageId(usageTabs[0]?.id ?? "");
-  }, [selectedUsageId, usageTabs]);
-
-  useEffect(() => {
+    if (hasUnsavedChanges) return;
     setDrafts(buildDrafts(vehicleGaranties, (lignes.data ?? []).filter((ligne) => String(ligne.usageId ?? "") === activeUsageId)));
-  }, [activeUsageId, lignes.data, vehicleGaranties]);
+  }, [activeUsageId, hasUnsavedChanges, lignes.data, vehicleGaranties]);
 
   useEffect(() => {
+    if (hasUnsavedChanges) return;
     setPersonneDrafts(buildPersonneDrafts(
       personneGaranties,
       (formules.data ?? []).filter((formule) => String(formule.usageId ?? "") === activeUsageId)
     ));
-  }, [activeUsageId, formules.data, personneGaranties]);
+  }, [activeUsageId, formules.data, hasUnsavedChanges, personneGaranties]);
 
   const saveConfiguration = useMutation({
     mutationFn: (payload: UpsertGrilleUsageConfigurationRequest) =>
@@ -209,21 +215,38 @@ function GrilleTarifaireConfigurator({
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["lignes-grille"] });
       await queryClient.invalidateQueries({ queryKey: ["formules-garantie-personne"] });
+      setHasUnsavedChanges(false);
       toast.success("Configuration de l'usage enregistrée");
       await onSaved?.();
     },
     onError: showError,
   });
 
+  const selectUsage = (usageId: string) => {
+    if (usageId === activeUsageId || saveConfiguration.isPending) return;
+    if (hasUnsavedChanges) {
+      setNextUsageId(usageId);
+    } else {
+      setSelectedUsageId(usageId);
+    }
+  };
+
   const updateDraft = (localKey: string, patch: Partial<MatrixLine>) => {
+    const draft = drafts.find((item) => item.localKey === localKey);
+    if (!draft || Object.entries(patch).every(([key, value]) => draft[key as keyof MatrixLine] === value)) return;
+    setHasUnsavedChanges(true);
     setDrafts((current) => current.map((draft) => draft.localKey === localKey ? { ...draft, ...patch } : draft));
   };
 
   const updatePersonneDraft = (localKey: string, patch: Partial<PersonneMatrixLine>) => {
+    const draft = personneDrafts.find((item) => item.localKey === localKey);
+    if (!draft || Object.entries(patch).every(([key, value]) => draft[key as keyof PersonneMatrixLine] === value)) return;
+    setHasUnsavedChanges(true);
     setPersonneDrafts((current) => current.map((draft) => draft.localKey === localKey ? { ...draft, ...patch } : draft));
   };
 
   const setPersonneGarantieEnabled = (garantie: ReferenceOption, checked: boolean) => {
+    setHasUnsavedChanges(true);
     if (checked) {
       setPersonneDrafts((current) => current.map((draft) => draft.garantieId === garantie.id ? { ...draft, checked: true } : draft));
       return;
@@ -235,6 +258,7 @@ function GrilleTarifaireConfigurator({
   };
 
   const addDraft = (garantie: ReferenceOption, modeTarification?: string) => {
+    setHasUnsavedChanges(true);
     setDrafts((current) => [
       ...current,
       {
@@ -254,6 +278,7 @@ function GrilleTarifaireConfigurator({
       updateDraft(draft.localKey, { checked: false });
       return;
     }
+    setHasUnsavedChanges(true);
     setDrafts((current) => current.filter((item) => item.localKey !== draft.localKey));
   };
 
@@ -262,6 +287,7 @@ function GrilleTarifaireConfigurator({
       updateDraft(baseDraft.localKey, { checked: true });
       return;
     }
+    setHasUnsavedChanges(true);
     setDrafts((current) => [
       ...current.filter((draft) => draft.garantieId !== garantie.id),
       emptyDraft(garantie),
@@ -269,6 +295,7 @@ function GrilleTarifaireConfigurator({
   };
 
   const addPersonneDraft = (garantie: ReferenceOption) => {
+    setHasUnsavedChanges(true);
     setPersonneDrafts((current) => [
       ...current,
       {
@@ -289,6 +316,7 @@ function GrilleTarifaireConfigurator({
       updatePersonneDraft(draft.localKey, { checked: false });
       return;
     }
+    setHasUnsavedChanges(true);
     setPersonneDrafts((current) => current.filter((item) => item.localKey !== draft.localKey));
   };
 
@@ -314,39 +342,21 @@ function GrilleTarifaireConfigurator({
       toast.error(`Valeurs manquantes pour ${garantieLabel(garantie)}`);
       return;
     }
+    const selectedFormulas = usageAllowsGarantiesPersonne(activeUsage)
+      ? personneDrafts.filter((draft) => draft.checked)
+      : undefined;
+    if (editingNewUsage && selected.length === 0 && !selectedFormulas?.length) {
+      toast.error("Ajoutez au moins un tarif ou une formule pour cet usage.");
+      return;
+    }
     saveConfiguration.mutate({
       lignes: selected.map((draft) => cleanDraft(draft, activeUsageId, garantieById.get(draft.garantieId))),
-      formulesPersonne: usageAllowsGarantiesPersonne(activeUsage)
-        ? personneDrafts
-            .filter((draft) => draft.checked)
-            .map((draft) => cleanPersonneDraft(draft, activeUsageId))
-        : undefined,
+      formulesPersonne: selectedFormulas?.map((draft) => cleanPersonneDraft(draft, activeUsageId)),
     });
   };
 
-  const content = (
-    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          {usageTabs.map((usage) => {
-            const active = usage.id === activeUsageId;
-            return (
-              <Button
-                key={usage.id}
-                type="button"
-                variant={active ? "default" : "outline"}
-                className={active
-                  ? "bg-amber-600 text-white hover:bg-amber-700"
-                  : "bg-white hover:bg-slate-50 dark:bg-card dark:hover:bg-muted"}
-                onClick={() => setSelectedUsageId(usage.id)}
-              >
-                {usage.code ? `Usage ${usage.code}` : usage.libelle}
-              </Button>
-            );
-          })}
-        </div>
-      </div>
-
+  const matrix = (
+    <fieldset disabled={!canEdit || saveConfiguration.isPending} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <div className="@container min-w-0 rounded-md border bg-white dark:bg-card">
         <div className="flex items-center justify-between border-b px-3 py-2">
           <div className="text-sm font-semibold text-blue-600">Garanties véhicule</div>
@@ -356,7 +366,7 @@ function GrilleTarifaireConfigurator({
           <TableHeader className="hidden bg-muted/50 @min-[50rem]:table-header-group">
             <TableRow>
               <TableHead scope="col">Garantie</TableHead>
-              <TableHead scope="col" className="w-32 text-left">Mode</TableHead>
+              <TableHead scope="col" className="w-28 text-left">Mode</TableHead>
               <TableHead scope="col" className="w-[11%] whitespace-normal py-2 text-center leading-tight">Taux de<br />valeur</TableHead>
               <TableHead scope="col" className="w-[11%] whitespace-normal py-2 text-center leading-tight">Taux<br />franchise</TableHead>
               <TableHead scope="col" className="w-[12%] whitespace-normal py-2 text-center leading-tight">Franchise<br />minimale</TableHead>
@@ -494,12 +504,12 @@ function GrilleTarifaireConfigurator({
       ) : null}
 
       <div className="flex justify-end border-t pt-4">
-        <PermissionButton permission="grille-tarifaire:update" type="button" disabled={!activeUsageId || configurationLoading || saveConfiguration.isPending} onClick={submitMatrix}>
+        <PermissionButton permission="grille-tarifaire:update" type="button" disabled={!hasUnsavedChanges || saveConfiguration.isPending} onClick={submitMatrix}>
           <Save className="size-4" />
           Enregistrer l'usage
         </PermissionButton>
       </div>
-    </div>
+    </fieldset>
   );
 
   return (
@@ -507,12 +517,139 @@ function GrilleTarifaireConfigurator({
       <ConfiguratorHeader
         grille={grille}
         contextLabel={contextLabel}
-        usageCount={allowedUsageSet || !configurationLoading ? usageTabs.length : undefined}
+        usageCount={!configurationLoading && !configurationLoadFailed ? configuredUsages.length : undefined}
       />
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-4">
-        {content}
+        {configurationLoading ? (
+          <p role="status" className="text-sm text-muted-foreground">Chargement des tarifs...</p>
+        ) : configurationLoadFailed ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <p role="alert" className="text-sm text-destructive">Impossible de charger les tarifs de cette grille.</p>
+            <Button type="button" size="sm" variant="outline" onClick={() => {
+              if (lignes.isError) void lignes.refetch();
+              if (formules.isError) void formules.refetch();
+            }}>
+              <RefreshCw className="size-4" />
+              Réessayer
+            </Button>
+          </div>
+        ) : (
+          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+            <div className="flex flex-wrap items-center gap-2">
+              {usageTabs.length > 8 ? (
+                <UsagePicker usages={usageTabs} activeId={activeUsageId} onSelect={selectUsage}>
+                  <Button type="button" variant="outline" disabled={saveConfiguration.isPending}>
+                    {activeUsage ? usageTabLabel(activeUsage) : "Choisir un usage"}
+                    {editingNewUsage ? <Badge variant="secondary">Non enregistré</Badge> : null}
+                    <ChevronsUpDown className="size-4" />
+                  </Button>
+                </UsagePicker>
+              ) : usageTabs.map((usage) => {
+                const active = usage.id === activeUsageId;
+                return (
+                  <Button
+                    key={usage.id}
+                    type="button"
+                    variant={active ? "default" : "outline"}
+                    className={active
+                      ? "bg-amber-600 text-white hover:bg-amber-700"
+                      : "bg-white hover:bg-slate-50 dark:bg-card dark:hover:bg-muted"}
+                    aria-pressed={active}
+                    disabled={saveConfiguration.isPending}
+                    onClick={() => selectUsage(usage.id)}
+                  >
+                    {usageTabLabel(usage)}
+                    {active && editingNewUsage ? <Badge variant="secondary">Non enregistré</Badge> : null}
+                  </Button>
+                );
+              })}
+              {canEdit && availableUsages.length > 0 ? (
+                <UsagePicker usages={availableUsages} onSelect={selectUsage}>
+                  <Button
+                    type="button"
+                    size={usageTabs.length ? "icon" : "default"}
+                    variant="outline"
+                    aria-label="Ajouter un usage"
+                    title="Ajouter un usage"
+                    disabled={saveConfiguration.isPending}
+                  >
+                    <Plus className="size-4" />
+                    {!usageTabs.length ? "Ajouter un usage" : null}
+                  </Button>
+                </UsagePicker>
+              ) : null}
+            </div>
+            {activeUsage ? matrix : (
+              <p className="text-sm text-muted-foreground">
+                {eligibleUsages.length ? "Aucun usage configuré." : "Aucun usage disponible pour cette grille."}
+              </p>
+            )}
+          </div>
+        )}
       </div>
+      <AlertDialog open={nextUsageId !== null} onOpenChange={(open) => { if (!open) setNextUsageId(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Modifications non enregistrées</AlertDialogTitle>
+            <AlertDialogDescription>Changer d’usage abandonnera les modifications en cours.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Continuer la modification</AlertDialogCancel>
+            <AlertDialogAction onClick={() => {
+              if (nextUsageId === null) return;
+              setHasUnsavedChanges(false);
+              setSelectedUsageId(nextUsageId);
+              setNextUsageId(null);
+            }}>
+              Abandonner les modifications
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
+  );
+}
+
+function usageTabLabel(usage: ReferenceOption) {
+  return usage.code ? `Usage ${usage.code}` : usage.libelle;
+}
+
+function UsagePicker({ usages, activeId, onSelect, children }: {
+  usages: ReferenceOption[];
+  activeId?: string;
+  onSelect: (usageId: string) => void;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>{children}</PopoverTrigger>
+      <PopoverContent align="start" className="z-[60] w-80 max-w-[calc(100vw_-_2rem)] p-0">
+        <Command>
+          <CommandInput aria-label="Rechercher un usage" placeholder="Code ou nom de l’usage" />
+          <CommandList>
+            <CommandEmpty>Aucun usage trouvé.</CommandEmpty>
+            <CommandGroup>
+              {usages.map((usage) => (
+                <CommandItem
+                  key={usage.id}
+                  value={usage.id}
+                  keywords={[usage.code ?? "", usage.libelle]}
+                  onSelect={() => {
+                    setOpen(false);
+                    onSelect(usage.id);
+                  }}
+                >
+                  {usage.code ? <span className="shrink-0 font-medium">{usage.code}</span> : null}
+                  <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{usage.libelle}</span>
+                  {usage.id === activeId ? <Check className="size-4" /> : null}
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
   );
 }
 

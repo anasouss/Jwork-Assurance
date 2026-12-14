@@ -23,6 +23,7 @@ import { GrilleTarifaireConfiguratorSheet } from "../components/GrilleTarifaireC
 import { GrilleTarifaireDialog } from "../components/GrilleTarifaireDialog";
 import { SectionCard } from "../components/SectionCard";
 import { grilleTarifaireSchema } from "../schemas";
+import { configuredGridUsageIds } from "../utils/configured-grid-usages";
 import { money, moneyAmount, roundMoney, text } from "../utils/format";
 import type {
   ContratSummary,
@@ -82,16 +83,9 @@ export function TariffGridSection({
   const showTariffSkeleton = savingSelection || loadingTariffs;
 
   const usageTabs = useMemo(() => {
-    const usageIds = new Set<string>();
-    for (const ligne of lignes.data ?? []) {
-      if (ligne.usageId) usageIds.add(String(ligne.usageId));
-    }
-    for (const formule of formules.data ?? []) {
-      if (formule.usageId) usageIds.add(String(formule.usageId));
-    }
-    const allowed = new Set(allowedUsageIds);
-    return usageOptions.filter((usage) => usageIds.has(usage.id) && allowed.has(usage.id));
-  }, [allowedUsageIds, formules.data, lignes.data, usageOptions]);
+    const usageIds = configuredGridUsageIds(lignes.data, formules.data);
+    return usageOptions.filter((usage) => usageIds.has(usage.id));
+  }, [formules.data, lignes.data, usageOptions]);
 
   const activeUsageId = selectedUsageId || usageTabs[0]?.id || "";
   const activeUsage = usageTabs.find((usage) => usage.id === activeUsageId) ?? null;

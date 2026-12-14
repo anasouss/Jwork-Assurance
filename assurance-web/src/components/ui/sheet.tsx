@@ -5,6 +5,8 @@ import { XIcon } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 
+type SheetBackdrop = "dimmed" | "blurred"
+
 function Sheet({ ...props }: React.ComponentProps<typeof SheetPrimitive.Root>) {
   return <SheetPrimitive.Root data-slot="sheet" {...props} />
 }
@@ -29,13 +31,15 @@ function SheetPortal({
 
 function SheetOverlay({
   className,
+  backdrop = "dimmed",
   ...props
-}: React.ComponentProps<typeof SheetPrimitive.Overlay>) {
+}: React.ComponentProps<typeof SheetPrimitive.Overlay> & { backdrop?: SheetBackdrop }) {
   return (
     <SheetPrimitive.Overlay
       data-slot="sheet-overlay"
       className={cn(
-        "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed inset-0 z-50 bg-black/50",
+        "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed inset-0 z-50",
+        backdrop === "blurred" ? "bg-black/35 backdrop-blur-[2.5px]" : "bg-black/50",
         className
       )}
       {...props}
@@ -45,17 +49,17 @@ function SheetOverlay({
 
 function SheetContent({
   className,
-  overlayClassName,
+  backdrop,
   children,
   side = "right",
   ...props
 }: React.ComponentProps<typeof SheetPrimitive.Content> & {
   side: "top" | "right" | "bottom" | "left"
-  overlayClassName?: string
+  backdrop?: SheetBackdrop
 }) {
   return (
     <SheetPortal>
-      <SheetOverlay className={overlayClassName} />
+      <SheetOverlay backdrop={backdrop} />
       <SheetPrimitive.Content
         data-slot="sheet-content"
         className={cn(

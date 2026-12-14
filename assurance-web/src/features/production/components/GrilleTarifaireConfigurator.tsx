@@ -68,7 +68,7 @@ export function GrilleTarifaireConfiguratorSheet({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         side="right"
-        overlayClassName="bg-black/35 backdrop-blur-[2.5px]"
+        backdrop="blurred"
         className="inset-y-2 right-2 h-auto w-[min(calc(100%_-_1rem),1180px)] gap-0 overflow-hidden rounded-lg border shadow-xl sm:inset-y-3 sm:right-3 sm:w-[min(calc(100%_-_1.5rem),1180px)] sm:max-w-none"
       >
         {grille ? (

@@ -480,13 +480,13 @@ function PersonnesLinesTable({
       <table className="block w-full table-fixed border-collapse text-sm @min-[65rem]:table">
         <TableHeader className="hidden @min-[65rem]:table-header-group">
           <TableRow>
-            <TableHead scope="col">Garantie</TableHead>
-            <TableHead scope="col" className="w-32">Formule</TableHead>
+            <TableHead scope="col" className="w-20">Garantie</TableHead>
+            <TableHead scope="col" className="w-[13%]">Formule</TableHead>
             {PERSONNE_AMOUNT_COLUMNS.map((column) => (
               <TableHead
                 key={column.key}
                 scope="col"
-                className={`${"wide" in column ? "w-28" : "w-[5.75rem]"} whitespace-normal py-2 leading-tight ${"financial" in column ? "text-right" : "text-center"}`}
+                className={`whitespace-normal py-2 leading-tight ${"wide" in column ? "w-28" : ""} ${"financial" in column ? "text-right" : "text-center"}`}
               >
                 {"secondLine" in column ? <>Frais<br />{column.secondLine}</> : column.label}
               </TableHead>

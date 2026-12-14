@@ -48,9 +48,9 @@ function ResponsiveRecordCell({
   valueClassName?: string;
 }) {
   return (
-    <td className="col-span-2 grid grid-cols-1 gap-1 border-t border-border/60 px-3 py-2 sm:grid-cols-[minmax(7.5rem,0.8fr)_minmax(0,1.2fr)] sm:items-center sm:gap-3 xl:table-cell xl:border-t-0">
-      <span className="text-xs font-medium text-muted-foreground xl:hidden">{label}</span>
-      <div className={cn("min-w-0", valueClassName)}>{children}</div>
+    <td className="col-span-2 grid grid-cols-1 gap-1 border-t border-border/60 px-3 py-2 @min-[28rem]:grid-cols-[minmax(7.5rem,0.8fr)_minmax(0,1.2fr)] @min-[28rem]:items-center @min-[28rem]:gap-3 @min-[61rem]:table-cell @min-[61rem]:border-t-0 @min-[61rem]:px-2">
+      <span className="text-xs font-medium text-muted-foreground @min-[61rem]:hidden">{label}</span>
+      <div className={cn("min-w-0 whitespace-nowrap tabular-nums", valueClassName)}>{children}</div>
     </td>
   );
 }
@@ -436,24 +436,24 @@ export function TargetGuaranteesTable({
       </div>
 
       {showPersonne ? (
-        <div className="overflow-hidden rounded-md border xl:overflow-x-auto">
+        <div className="@container min-w-0 rounded-md border">
           <div className="border-b px-3 py-2 text-sm font-semibold">Garanties personne</div>
-          <table className="block w-full border-collapse text-sm xl:table xl:min-w-[1080px] 2xl:min-w-[1320px]">
-            <thead className="hidden bg-muted/60 text-xs uppercase text-muted-foreground xl:table-header-group">
-              <tr>
-                <th className="w-12 px-3 py-3 text-left" />
-                <th className="px-3 py-3 text-left">Garantie</th>
-                {layout === "tariff" ? <th className="w-56 px-3 py-3 text-left">Formule</th> : null}
-                <th className="w-32 px-3 py-3 text-left">Décès</th>
-                <th className="w-32 px-3 py-3 text-left">Invalidité</th>
-                <th className="w-32 px-3 py-3 text-left">Frais médicaux</th>
-                <th className="w-40 px-3 py-3 text-left">Hospitalisation</th>
-                <th className="w-40 px-3 py-3 text-left">Frais funéraires</th>
-                <th className="w-48 px-3 py-3 text-left">Chirurgie</th>
-                {layout === "tariff" || primeInputEnabled ? <th className="w-32 px-3 py-3 text-right">{primeColumnLabel}</th> : null}
+          <table className="block w-full table-fixed border-collapse text-sm @min-[61rem]:table @min-[61rem]:[&_input]:px-2">
+            <thead className="hidden bg-muted/60 text-xs uppercase leading-tight text-muted-foreground @min-[61rem]:table-header-group">
+              <tr className="[&>th]:px-2 [&>th]:py-3">
+                <th scope="col" className="w-10" />
+                <th scope="col" className="text-left">Garantie</th>
+                {layout === "tariff" ? <th scope="col" className="w-[8.25rem] text-left">Formule</th> : null}
+                <th scope="col" className="w-[5.25rem] text-left">Décès</th>
+                <th scope="col" className="w-[5.5rem] text-left">Invalidité</th>
+                <th scope="col" className="w-[5.5rem] text-left">Frais<br />médicaux</th>
+                <th scope="col" className="w-28 text-left">Hospitalisation</th>
+                <th scope="col" className="w-[5.75rem] text-left">Frais<br />funéraires</th>
+                <th scope="col" className="w-[5.25rem] text-left">Chirurgie</th>
+                {layout === "tariff" || primeInputEnabled ? <th scope="col" className="w-[6.25rem] text-right">{primeColumnLabel}</th> : null}
               </tr>
             </thead>
-            <tbody className="block xl:table-row-group">
+            <tbody className="block @min-[61rem]:table-row-group">
               {configuredPersonneGaranties.map((garantie) => {
                 const item = selected.find((selectedItem) => selectedItem.garantieId === garantie.id && matchesPersonne(selectedItem));
                 const checked = Boolean(item);
@@ -470,16 +470,16 @@ export function TargetGuaranteesTable({
                   <tr
                     key={garantie.id}
                     className={cn(
-                      "grid w-full grid-cols-[2.5rem_minmax(0,1fr)] border-t align-middle transition-colors xl:table-row",
+                      "grid w-full grid-cols-[2.5rem_minmax(0,1fr)] border-t align-middle transition-colors @min-[61rem]:table-row",
                       !checked && "bg-muted/20 text-muted-foreground",
                       checked && "bg-background"
                     )}
                   >
-                    <td className="col-start-1 row-start-1 px-3 py-3 xl:table-cell xl:py-2">
+                    <td className="col-start-1 row-start-1 px-3 py-3 @min-[61rem]:table-cell @min-[61rem]:py-2">
                       <Checkbox checked={checked} disabled={disabled} onCheckedChange={(value) => togglePersonne(garantie, Boolean(value))} />
                     </td>
-                    <td className="col-start-2 row-start-1 min-w-0 px-2 py-3 xl:table-cell xl:px-3 xl:py-2">
-                      <div className="font-medium">{garantie.code ? `${garantie.code} - ` : ""}{garantie.libelle}</div>
+                    <td className="col-start-2 row-start-1 min-w-0 px-2 py-3 @min-[61rem]:table-cell @min-[61rem]:py-2">
+                      <div className="font-medium [overflow-wrap:anywhere]">{garantie.code ? `${garantie.code} - ` : ""}{garantie.libelle}</div>
                     </td>
                     {layout === "tariff" ? <ResponsiveRecordCell label="Formule">
                       {automaticPricing ? (
@@ -495,7 +495,11 @@ export function TargetGuaranteesTable({
                             });
                           }}
                         >
-                          <SelectTrigger className={controlClass(checked)}>
+                          <SelectTrigger
+                            aria-label="Formule"
+                            title={selectedFormule?.libelle}
+                            className={cn(controlClass(checked), "min-w-0 gap-1 @min-[61rem]:px-2 [&>div]:shrink-0")}
+                          >
                             <SelectValue placeholder="Formule" />
                           </SelectTrigger>
                           <SelectContent>

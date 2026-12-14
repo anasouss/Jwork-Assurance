@@ -9,6 +9,7 @@ import { PermissionButton } from "@/components/shared/permission-button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { pricingApi } from "../api/pricing";
 import { referenceApi } from "../api/references";
@@ -27,7 +28,7 @@ type Props = {
   usages: ReferenceOption[];
   categoriesTransport: ReferenceOption[];
   allowedUsageIds?: string[];
-  showSummary?: boolean;
+  contextLabel?: string;
   queryScope?: string;
   onSaved?: () => void | Promise<void>;
 };
@@ -44,12 +45,73 @@ type PersonneMatrixLine = UpsertFormuleGarantiePersonneRequest & {
   baseRow: boolean;
 };
 
-export function GrilleTarifaireConfigurator({
+type ConfiguratorSheetProps = Omit<Props, "grille"> & {
+  grille: ReferenceOption | null | undefined;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  emptyMessage?: string;
+};
+
+export function GrilleTarifaireConfiguratorSheet({
+  grille,
+  open,
+  onOpenChange,
+  emptyMessage = "Aucune grille tarifaire assignée.",
+  ...props
+}: ConfiguratorSheetProps) {
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent
+        side="right"
+        className="inset-y-2 right-2 h-auto w-[min(calc(100%_-_1rem),1180px)] gap-0 overflow-hidden rounded-lg border shadow-xl sm:inset-y-3 sm:right-3 sm:w-[min(calc(100%_-_1.5rem),1180px)] sm:max-w-none"
+      >
+        {grille ? (
+          <GrilleTarifaireConfigurator key={grille.id} grille={grille} {...props} />
+        ) : (
+          <>
+            <ConfiguratorHeader contextLabel={props.contextLabel} />
+            <div className="min-h-0 flex-1 overflow-y-auto p-4">
+              <div className="rounded-md border border-dashed p-6 text-sm text-muted-foreground">{emptyMessage}</div>
+            </div>
+          </>
+        )}
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+function ConfiguratorHeader({
+  grille,
+  contextLabel,
+  usageCount,
+}: {
+  grille?: ReferenceOption;
+  contextLabel?: string;
+  usageCount?: number;
+}) {
+  const description = [contextLabel, grille?.libelle, grille?.compagnieAssuranceLibelle, grille?.description]
+    .map((value) => value?.trim())
+    .filter((value) => value && value !== "-")
+    .join(" · ");
+  return (
+    <SheetHeader className="shrink-0 border-b pr-12">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <SheetTitle>Configurer la grille</SheetTitle>
+        {usageCount !== undefined ? (
+          <Badge variant="outline">{usageCount} usage{usageCount === 1 ? "" : "s"}</Badge>
+        ) : null}
+      </div>
+      <SheetDescription className="[overflow-wrap:anywhere]">{description || "Grille tarifaire"}</SheetDescription>
+    </SheetHeader>
+  );
+}
+
+function GrilleTarifaireConfigurator({
   grille,
   garanties,
   usages,
   allowedUsageIds,
-  showSummary = true,
+  contextLabel,
   queryScope = "grille-config",
   onSaved,
 }: Props) {
@@ -262,20 +324,8 @@ export function GrilleTarifaireConfigurator({
     });
   };
 
-  return (
+  const content = (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
-      {showSummary ? (
-        <div className="rounded-md border bg-card p-3">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <div className="text-sm font-semibold">{grille.libelle}</div>
-              <div className="text-xs text-muted-foreground">{text(grille.compagnieAssuranceLibelle)} · {text(grille.description)}</div>
-            </div>
-            <Badge variant="outline">{usageTabs.length} usage{usageTabs.length > 1 ? "s" : ""}</Badge>
-          </div>
-        </div>
-      ) : null}
-
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex flex-wrap items-center gap-2">
           {usageTabs.map((usage) => {
@@ -450,6 +500,19 @@ export function GrilleTarifaireConfigurator({
         </PermissionButton>
       </div>
     </div>
+  );
+
+  return (
+    <>
+      <ConfiguratorHeader
+        grille={grille}
+        contextLabel={contextLabel}
+        usageCount={allowedUsageSet || !configurationLoading ? usageTabs.length : undefined}
+      />
+      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-4">
+        {content}
+      </div>
+    </>
   );
 }
 

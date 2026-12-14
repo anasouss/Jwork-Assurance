@@ -11,7 +11,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { avenantApi } from "../api/avenants";
 import {
   assistanceValidationMessage,
@@ -57,7 +56,7 @@ import {
 } from "../avenants/amendment-policy";
 import { AvenantSelectionTargets } from "../components/AvenantSelectionTargets";
 import { CreationSuccessDialog } from "../components/CreationSuccessDialog";
-import { GrilleTarifaireConfigurator } from "../components/GrilleTarifaireConfigurator";
+import { GrilleTarifaireConfiguratorSheet } from "../components/GrilleTarifaireConfigurator";
 import { ProductionFormSkeleton } from "../components/ProductionFormSkeleton";
 import { AvenantTargetsSection } from "../components/AvenantTargetsSections";
 import { AttestationNumberInput } from "../components/AttestationNumberInput";
@@ -1278,32 +1277,17 @@ export default function AvenantContratPage() {
         </Button>
       </div>
 
-      <Sheet open={grilleConfiguratorOpen} onOpenChange={setGrilleConfiguratorOpen}>
-        <SheetContent side="right" className="w-[min(96vw,1180px)] overflow-y-auto sm:max-w-none">
-          <SheetHeader>
-            <SheetTitle>Configurer la grille tarifaire</SheetTitle>
-            <SheetDescription>
-              {configuredGrille?.libelle ?? "Grille tarifaire"}
-            </SheetDescription>
-          </SheetHeader>
-          <div className="px-4 pb-4">
-            {configuredGrille ? (
-              <GrilleTarifaireConfigurator
-                grille={configuredGrille}
-                garanties={garanties.data ?? []}
-                usages={usages.data ?? []}
-                categoriesTransport={categoriesTransport.data ?? []}
-                queryScope={`avenant-${contratId}-${configuredGrille.id}`}
-                onSaved={() => setGrilleConfiguratorOpen(false)}
-              />
-            ) : (
-              <div className="rounded-md border border-dashed p-6 text-sm text-muted-foreground">
-                Ce contrat n'a pas de grille tarifaire assignée.
-              </div>
-            )}
-          </div>
-        </SheetContent>
-      </Sheet>
+      <GrilleTarifaireConfiguratorSheet
+        open={grilleConfiguratorOpen}
+        onOpenChange={setGrilleConfiguratorOpen}
+        grille={configuredGrille}
+        emptyMessage="Ce contrat n'a pas de grille tarifaire assignée."
+        garanties={garanties.data ?? []}
+        usages={usages.data ?? []}
+        categoriesTransport={categoriesTransport.data ?? []}
+        queryScope={`avenant-${contratId}-${configuredGrille?.id}`}
+        onSaved={() => setGrilleConfiguratorOpen(false)}
+      />
       <CreationSuccessDialog
         open={Boolean(creationSuccess)}
         title={validatedMovementId ? "Avenant rectifié" : "Avenant créé"}

@@ -8,14 +8,13 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { SortableTableHead, type TableSortDirection } from "@/components/ui/sortable-table-head";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { compareTableValues, nextTableSort } from "@/lib/table-sort";
 import { useAuthStore } from "@/store/auth-store";
 import { pricingApi } from "../api/pricing";
 import { referenceApi } from "../api/references";
-import { GrilleTarifaireConfigurator } from "../components/GrilleTarifaireConfigurator";
+import { GrilleTarifaireConfiguratorSheet } from "../components/GrilleTarifaireConfigurator";
 import { GrilleTarifaireDialog } from "../components/GrilleTarifaireDialog";
 import type {
   GrilleTarifaireCatalogueItem,
@@ -291,26 +290,16 @@ export default function CompaniesPricingGridsPage() {
         submitting={saveGrid.isPending}
       />
 
-      <Sheet open={Boolean(configuring)} onOpenChange={(open) => { if (!open) setConfiguring(null); }}>
-        <SheetContent side="right" className="w-[min(96vw,1180px)] overflow-y-auto sm:max-w-none">
-          <SheetHeader>
-            <SheetTitle>Configurer la grille tarifaire</SheetTitle>
-            <SheetDescription>{configuring?.libelle} · {configuring?.compagnieAssuranceLibelle}</SheetDescription>
-          </SheetHeader>
-          <div className="px-4 pb-4">
-            {configuring ? (
-              <GrilleTarifaireConfigurator
-                grille={toReferenceOption(configuring)}
-                garanties={garanties.data ?? []}
-                usages={usages.data ?? []}
-                categoriesTransport={categoriesTransport.data ?? []}
-                queryScope={`catalogue-${configuring.id}`}
-                onSaved={() => invalidateCatalogue(queryClient)}
-              />
-            ) : null}
-          </div>
-        </SheetContent>
-      </Sheet>
+      <GrilleTarifaireConfiguratorSheet
+        open={Boolean(configuring)}
+        onOpenChange={(open) => { if (!open) setConfiguring(null); }}
+        grille={configuring ? toReferenceOption(configuring) : null}
+        garanties={garanties.data ?? []}
+        usages={usages.data ?? []}
+        categoriesTransport={categoriesTransport.data ?? []}
+        queryScope={`catalogue-${configuring?.id}`}
+        onSaved={() => invalidateCatalogue(queryClient)}
+      />
     </div>
   );
 }

@@ -24,7 +24,6 @@ import { Textarea } from "@/components/ui/textarea";
 import { DatePicker } from "@/components/ui/date-picker";
 import { toDateOnly } from "../date";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { SortableTableHead, type TableSortDirection } from "@/components/ui/sortable-table-head";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { compareTableValues, nextTableSort } from "@/lib/table-sort";
@@ -32,7 +31,7 @@ import { pricingApi } from "../api/pricing";
 import { referenceApi } from "../api/references";
 import { referenceAdminApi } from "../api/reference-admin";
 import { Field } from "../components/Field";
-import { GrilleTarifaireConfigurator } from "../components/GrilleTarifaireConfigurator";
+import { GrilleTarifaireConfiguratorSheet } from "../components/GrilleTarifaireConfigurator";
 import { GrilleTarifaireDialog } from "../components/GrilleTarifaireDialog";
 import type { ReferenceOption, UpsertConventionRequest, UpsertGrilleTarifaireRequest } from "../types";
 
@@ -437,33 +436,19 @@ export default function CompaniesConventionsPage() {
         </DialogContent>
       </Dialog>
 
-      <Sheet open={Boolean(configuring)} onOpenChange={(open) => { if (!open) setConfiguring(null); }}>
-        <SheetContent side="right" className="w-[min(96vw,1180px)] overflow-y-auto sm:max-w-none">
-          <SheetHeader>
-            <SheetTitle>Configurer la grille convention</SheetTitle>
-            <SheetDescription>
-              {configuring?.libelle ?? "Convention"} · {configuredGrille?.libelle ?? "Grille tarifaire"}
-            </SheetDescription>
-          </SheetHeader>
-          <div className="px-4 pb-4">
-            {configuredGrille ? (
-              <GrilleTarifaireConfigurator
-                grille={configuredGrille}
-                garanties={garanties.data ?? []}
-                usages={usages.data ?? []}
-                categoriesTransport={categoriesTransport.data ?? []}
-                allowedUsageIds={referenceStringArray(configuring ?? undefined, "usageIds")}
-                queryScope={`convention-${configuring?.id ?? configuredGrille.id}`}
-                onSaved={() => setConfiguring(null)}
-              />
-            ) : (
-              <div className="rounded-md border border-dashed p-6 text-sm text-muted-foreground">
-                Cette convention n'a pas encore de grille tarifaire assignée.
-              </div>
-            )}
-          </div>
-        </SheetContent>
-      </Sheet>
+      <GrilleTarifaireConfiguratorSheet
+        open={Boolean(configuring)}
+        onOpenChange={(open) => { if (!open) setConfiguring(null); }}
+        grille={configuredGrille}
+        contextLabel={configuring?.libelle}
+        emptyMessage="Cette convention n'a pas encore de grille tarifaire assignée."
+        garanties={garanties.data ?? []}
+        usages={usages.data ?? []}
+        categoriesTransport={categoriesTransport.data ?? []}
+        allowedUsageIds={referenceStringArray(configuring ?? undefined, "usageIds")}
+        queryScope={`convention-${configuring?.id ?? configuredGrille?.id}`}
+        onSaved={() => setConfiguring(null)}
+      />
 
       <GrilleTarifaireDialog
         open={grilleDialogOpen}

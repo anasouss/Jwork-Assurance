@@ -45,9 +45,9 @@ export default function AppLayout() {
   return (
     <SidebarProvider defaultOpen={false} data-active-module={activeModule}>
       <AppSidebar variant="floating" />
-      <SidebarInset className="min-w-0 overflow-x-hidden">
+      <SidebarInset className="min-w-0 overflow-x-hidden lg:has-[[data-sticky-vehicle-sidebar]]:overflow-x-clip">
         <AppHeader />
-        <main className="flex min-w-0 flex-1 flex-col gap-4 overflow-x-hidden px-4 py-4">
+        <main className="flex min-w-0 flex-1 flex-col gap-4 overflow-x-hidden px-4 py-4 lg:has-[[data-sticky-vehicle-sidebar]]:overflow-x-clip">
           {agencyContextMissing ? (
             <Navigate to="/app/platform" replace />
           ) : platformRouteDenied ? (

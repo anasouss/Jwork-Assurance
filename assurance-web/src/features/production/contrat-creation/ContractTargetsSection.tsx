@@ -454,7 +454,10 @@ export function ContractTargetsSection({
         >
           <div className={cn("grid min-w-0 items-start gap-4", !singleVehicleLayout && "lg:grid-cols-[230px_minmax(0,1fr)]")}>
             {!singleVehicleLayout ? (
-              <div className="grid min-w-0 content-start gap-3">
+              <div
+                data-sticky-vehicle-sidebar
+                className="grid min-w-0 content-start gap-3 lg:sticky lg:top-20 lg:flex lg:max-h-[max(13rem,calc(100dvh_-_6rem))] lg:flex-col lg:self-start"
+              >
                 <VehicleNavigator
                   entries={vehiculeTargets.map((target) => {
                     const guarantees = guaranteesByVehicle.get(target.index) ?? [];
@@ -470,7 +473,7 @@ export function ContractTargetsSection({
                   onSelect={setActiveKey}
                 />
                 {allowTargetChanges ? (
-                  <div className="flex flex-wrap gap-2 border-t pt-3 lg:grid">
+                  <div className="flex shrink-0 flex-wrap gap-2 border-t pt-3 lg:grid">
                     <Button type="button" variant="outline" size="sm" onClick={addVehicle}>
                       <Plus className="size-4" />
                       Ajouter un véhicule
@@ -998,9 +1001,9 @@ function VehicleNavigator({
 
   return (
     <>
-      <div className="hidden min-w-0 gap-2 lg:grid">
+      <div className="hidden min-h-0 min-w-0 flex-col gap-2 lg:flex">
         {showSearch ? (
-          <div className="relative">
+          <div className="relative shrink-0">
             <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               type="search"
@@ -1016,7 +1019,7 @@ function VehicleNavigator({
           ref={listRef}
           role="group"
           aria-label="Véhicules"
-          className="grid max-h-96 content-start gap-2 overflow-y-auto overscroll-contain p-0.5 [scrollbar-color:var(--muted-foreground)_transparent] [scrollbar-width:thin]"
+          className="grid min-h-0 content-start gap-2 overflow-y-auto overscroll-contain p-0.5 [scrollbar-color:var(--muted-foreground)_transparent] [scrollbar-width:thin]"
         >
           {matchingEntries.length === 0 ? (
             <p role="status" className="px-2 py-3 text-sm text-muted-foreground">Aucun véhicule trouvé.</p>

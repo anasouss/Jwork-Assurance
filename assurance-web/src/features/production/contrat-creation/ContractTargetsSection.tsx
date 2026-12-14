@@ -1019,7 +1019,7 @@ function VehicleNavigator({
           ref={listRef}
           role="group"
           aria-label="Véhicules"
-          className="grid min-h-0 content-start gap-2 overflow-y-auto overscroll-contain p-0.5 [scrollbar-color:var(--muted-foreground)_transparent] [scrollbar-width:thin]"
+          className="grid max-h-[29.75rem] min-h-0 content-start gap-2 overflow-y-auto overscroll-contain p-0.5 [scrollbar-color:var(--muted-foreground)_transparent] [scrollbar-width:thin]"
         >
           {matchingEntries.length === 0 ? (
             <p role="status" className="px-2 py-3 text-sm text-muted-foreground">Aucun véhicule trouvé.</p>

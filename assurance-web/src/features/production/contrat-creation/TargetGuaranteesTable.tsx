@@ -444,12 +444,12 @@ export function TargetGuaranteesTable({
                 <th scope="col" className="w-10" />
                 <th scope="col" className="text-left">Garantie</th>
                 {layout === "tariff" ? <th scope="col" className="w-[8.25rem] text-left">Formule</th> : null}
-                <th scope="col" className="w-[5.25rem] text-left">Décès</th>
-                <th scope="col" className="w-[5.5rem] text-left">Invalidité</th>
-                <th scope="col" className="w-[5.5rem] text-left">Frais<br />médicaux</th>
-                <th scope="col" className="w-28 text-left">Hospitalisation</th>
-                <th scope="col" className="w-[5.75rem] text-left">Frais<br />funéraires</th>
-                <th scope="col" className="w-[5.25rem] text-left">Chirurgie</th>
+                <th scope="col" className="w-[5.25rem] text-center">Décès</th>
+                <th scope="col" className="w-[5.5rem] text-center">Invalidité</th>
+                <th scope="col" className="w-[5.5rem] text-center">Frais<br />médicaux</th>
+                <th scope="col" className="w-28 text-center">Hospitalisation</th>
+                <th scope="col" className="w-[5.75rem] text-center">Frais<br />funéraires</th>
+                <th scope="col" className="w-[5.25rem] text-center">Chirurgie</th>
                 {layout === "tariff" || primeInputEnabled ? <th scope="col" className="w-[6.25rem] text-right">{primeColumnLabel}</th> : null}
               </tr>
             </thead>

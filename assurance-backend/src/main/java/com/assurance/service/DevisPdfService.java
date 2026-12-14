@@ -293,7 +293,14 @@ public class DevisPdfService {
         Table table = new Table(UnitValue.createPointArray(tariffColumnWidths(columns, availableWidth, fit.fontSize())))
                 .setWidth(availableWidth).setFixedLayout();
         Consumer<Cell> header = cell -> table.addHeaderCell(cell.setFontSize(fit.fontSize()));
-        Consumer<Cell> body = cell -> table.addCell(cell.setFontSize(fit.fontSize()));
+        Consumer<Cell> body = cell -> table.addCell(cell.setFontSize(fit.fontSize())
+                .setVerticalAlignment(VerticalAlignment.MIDDLE));
+        Consumer<Cell> insuredValue = cell -> table.addCell(cell
+                .setFontSize(fit.fontSize() + FleetTariffPdfLayout.INSURED_VALUE_EXTRA)
+                .setVerticalAlignment(VerticalAlignment.MIDDLE));
+        Consumer<Cell> total = cell -> table.addCell(cell
+                .setFontSize(fit.fontSize() + FleetTariffPdfLayout.TOTAL_EXTRA)
+                .setVerticalAlignment(VerticalAlignment.MIDDLE));
         header.accept(headerCell("Usage", 2, 1));
         header.accept(headerCell("Marque", 2, 1));
         header.accept(headerCell("N°\nd'immatric", 2, 1));
@@ -305,7 +312,7 @@ public class DevisPdfService {
             header.accept(stackedHeaderCell("Nbre", "Places", 2, 1));
         }
         if (showEnergy) {
-            header.accept(headerCell("ENERGIE", 2, 1));
+            header.accept(headerCell(FleetTariffPdfLayout.ENERGY_HEADER, 2, 1));
         }
         header.accept(headerCell("VALEURS", 1, valuesColumnsCount));
         header.accept(headerCell("GARANTIES ASSURÉES", 1, guaranteeColumnsCount).setBackgroundColor(GUARANTEE_GROUP_BG));
@@ -341,13 +348,13 @@ public class DevisPdfService {
                 body.accept(valueCell(value(vehicule.getNombrePlaces(), ""), TextAlignment.CENTER, rowBackground));
             }
             if (showEnergy) {
-                body.accept(valueCell(value(vehicule.getCarburant(), "").toUpperCase(Locale.ROOT), TextAlignment.CENTER, rowBackground));
+                body.accept(valueCell(FleetTariffPdfLayout.energyLabel(vehicule.getCarburant()), TextAlignment.CENTER, rowBackground));
             }
-            body.accept(amountCell(formatInsuredValueOrEmpty(vehicule.getValeurNeuf()), rowBackground, normal));
-            body.accept(amountCell(formatInsuredValueOrEmpty(vehicule.getValeurVenale()), rowBackground, normal));
-            body.accept(amountCell(formatInsuredValueOrEmpty(vehicule.getValeurGlace()), rowBackground, normal));
+            insuredValue.accept(amountCell(formatInsuredValueOrEmpty(vehicule.getValeurNeuf()), rowBackground, normal));
+            insuredValue.accept(amountCell(formatInsuredValueOrEmpty(vehicule.getValeurVenale()), rowBackground, normal));
+            insuredValue.accept(amountCell(formatInsuredValueOrEmpty(vehicule.getValeurGlace()), rowBackground, normal));
             if (hasDcCapitalColumn) {
-                body.accept(amountCell(formatInsuredValueOrEmpty(capitalFor(byCode.get("DC"))), rowBackground, normal));
+                insuredValue.accept(amountCell(formatInsuredValueOrEmpty(capitalFor(byCode.get("DC"))), rowBackground, normal));
             }
 
             for (String code : codes) {
@@ -365,7 +372,7 @@ public class DevisPdfService {
                 boolean selected = guaranteeDetails != null && !guaranteeDetails.isEmpty();
                 body.accept(guaranteeStateCell(selected ? markerFor(code, guaranteeDetails) : "", rowBackground));
             }
-            body.accept(amountCell(formatPremiumAmount(vehicleTotal), rowBackground, bold));
+            total.accept(amountCell(formatPremiumAmount(vehicleTotal), rowBackground, normal));
         }
 
         for (int index = 0; index < remorques.size(); index++) {
@@ -388,23 +395,24 @@ public class DevisPdfService {
                 body.accept(valueCell("", TextAlignment.CENTER, background));
             }
             body.accept(new Cell(1, 3)
-                    .add(new Paragraph("Valeur assurée : " + unbrokenAmount(formatInsuredValueOrEmpty(remorque.getValeurAssuree()))))
+                    .add(new Paragraph("Valeur assurée : ").add(new Text(unbrokenAmount(formatInsuredValueOrEmpty(remorque.getValeurAssuree())))
+                            .setFontSize(fit.fontSize() + FleetTariffPdfLayout.INSURED_VALUE_EXTRA)))
                     .setTextAlignment(TextAlignment.CENTER)
                     .setBorder(new SolidBorder(TABLE_BORDER, 1)).setPadding(3)
                     .setBackgroundColor(background == null ? new DeviceRgb(255, 255, 255) : background));
             if (hasDcCapitalColumn) {
-                body.accept(amountCell(formatInsuredValueOrEmpty(capitalFor(byCode.get("DC"))), background, normal));
+                insuredValue.accept(amountCell(formatInsuredValueOrEmpty(capitalFor(byCode.get("DC"))), background, normal));
             }
             for (String code : codes) {
                 List<ContratGarantie> details = byCode.get(code);
                 body.accept(guaranteeStateCell(details == null ? "" : markerFor(code, details), background));
             }
             BigDecimal amount = totalAmountByRemorque.getOrDefault(remorque.getId(), BigDecimal.ZERO);
-            body.accept(amountCell(formatPremiumAmount(amount), background, bold));
+            total.accept(amountCell(formatPremiumAmount(amount), background, normal));
         }
         body.accept(new Cell(1, totalColumns - 1).add(new Paragraph("TOTAL GENERAL").setBold())
                 .setTextAlignment(TextAlignment.CENTER).setBorder(new SolidBorder(TABLE_BORDER, 1.2f)));
-        body.accept(amountCell(formatPremiumAmount(grandTotal), null, bold));
+        total.accept(amountCell(formatPremiumAmount(grandTotal), null, bold));
         return table;
     }
 
@@ -436,18 +444,19 @@ public class DevisPdfService {
         if (showPfOrPtc) columns.add(new TariffColumn(bold.getWidth("PF/PTC", TARIFF_FONT_SIZE) + CELL_WIDTH_ALLOWANCE, 0.4f));
         if (showInsuredSeats) columns.add(new TariffColumn(38f, 0.4f));
         if (showEnergy) {
-            TariffColumn energy = new TariffColumn(bold.getWidth("ENERGIE", TARIFF_FONT_SIZE) + CELL_WIDTH_ALLOWANCE, 0.6f);
-            vehicles.stream().map(vehicle -> safe(vehicle.getCarburant()).toUpperCase(Locale.ROOT))
+            TariffColumn energy = new TariffColumn(
+                    bold.getWidth(FleetTariffPdfLayout.ENERGY_HEADER, TARIFF_FONT_SIZE) + CELL_WIDTH_ALLOWANCE, 0.6f);
+            vehicles.stream().map(vehicle -> safe(FleetTariffPdfLayout.energyLabel(vehicle.getCarburant())))
                     .flatMap(label -> Arrays.stream(label.split("\\s+")))
                     .forEach(word -> energy.measureText(normal, word));
             columns.add(energy);
         }
 
-        TariffColumn newValue = new TariffColumn(42f, 0.8f);
-        TariffColumn marketValue = new TariffColumn(42f, 0.8f);
-        TariffColumn glassValue = new TariffColumn(50f, 0.8f);
-        TariffColumn dcCapital = new TariffColumn(37f, 0.8f);
-        TariffColumn total = new TariffColumn(44f, 0.9f);
+        TariffColumn newValue = new TariffColumn(42f, 0.8f, FleetTariffPdfLayout.INSURED_VALUE_EXTRA);
+        TariffColumn marketValue = new TariffColumn(42f, 0.8f, FleetTariffPdfLayout.INSURED_VALUE_EXTRA);
+        TariffColumn glassValue = new TariffColumn(50f, 0.8f, FleetTariffPdfLayout.INSURED_VALUE_EXTRA);
+        TariffColumn dcCapital = new TariffColumn(37f, 0.8f, FleetTariffPdfLayout.INSURED_VALUE_EXTRA);
+        TariffColumn total = new TariffColumn(44f, 0.9f, FleetTariffPdfLayout.TOTAL_EXTRA);
         columns.addAll(List.of(newValue, marketValue, glassValue));
         if (hasDcCapitalColumn) columns.add(dcCapital);
         for (Vehicule vehicle : vehicles) {
@@ -466,8 +475,10 @@ public class DevisPdfService {
         }
         if (!trailers.isEmpty()) {
             float colspanMinimum = newValue.minimum + marketValue.minimum + glassValue.minimum;
-            float trailerWidth = (float) trailers.stream().mapToDouble(trailer -> normal.getWidth("Valeur assurée : "
-                    + unbrokenAmount(formatInsuredValueOrEmpty(trailer.getValeurAssuree())), TARIFF_FONT_SIZE)).max().orElse(0);
+            float trailerWidth = normal.getWidth("Valeur assurée : ", TARIFF_FONT_SIZE)
+                    + (float) trailers.stream().mapToDouble(trailer -> normal.getWidth(
+                            unbrokenAmount(formatInsuredValueOrEmpty(trailer.getValeurAssuree())),
+                            TARIFF_FONT_SIZE + FleetTariffPdfLayout.INSURED_VALUE_EXTRA)).max().orElse(0);
             newValue.minimum += Math.max(0, trailerWidth + CELL_WIDTH_ALLOWANCE - colspanMinimum);
         }
         int guaranteesStart = columns.size();
@@ -494,7 +505,7 @@ public class DevisPdfService {
         float groupMinimum = bold.getWidth("GARANTIES", TARIFF_FONT_SIZE) + CELL_WIDTH_ALLOWANCE;
         columns.get(guaranteesStart).minimum += Math.max(0, groupMinimum - groupWidth);
         Stream.concat(vehicleTotals.values().stream(), trailerTotals.values().stream())
-                .forEach(amount -> total.measureAmount(bold, formatPremiumAmount(amount)));
+                .forEach(amount -> total.measureAmount(normal, formatPremiumAmount(amount)));
         total.measureAmount(bold, formatPremiumAmount(grandTotal));
         columns.add(total);
         return columns;
@@ -518,11 +529,17 @@ public class DevisPdfService {
     private static final class TariffColumn {
         private float minimum;
         private final float weight;
+        private final float fontExtra;
         private float measuredText;
 
         private TariffColumn(float minimum, float weight) {
+            this(minimum, weight, 0);
+        }
+
+        private TariffColumn(float minimum, float weight, float fontExtra) {
             this.minimum = minimum;
             this.weight = weight;
+            this.fontExtra = fontExtra;
         }
 
         private void measureAmount(PdfFont font, String amount) {
@@ -534,12 +551,12 @@ public class DevisPdfService {
         }
 
         private float width(float fontSize) {
-            return Math.max(minimum, measuredText * fontSize + CELL_WIDTH_ALLOWANCE);
+            return Math.max(minimum, measuredText * (fontSize + fontExtra) + CELL_WIDTH_ALLOWANCE);
         }
     }
 
     private Cell amountCell(String text, DeviceRgb background, PdfFont font) {
-        return valueCell(unbrokenAmount(text), TextAlignment.RIGHT, background).setFont(font);
+        return styledValueCell(unbrokenAmount(text), TextAlignment.RIGHT, background).setFont(font);
     }
 
     private static String unbrokenAmount(String amount) {
@@ -1097,8 +1114,12 @@ public class DevisPdfService {
     }
 
     private Cell valueCell(String text, TextAlignment alignment, DeviceRgb backgroundColor) {
+        return styledValueCell(safe(text), alignment, backgroundColor);
+    }
+
+    private Cell styledValueCell(String text, TextAlignment alignment, DeviceRgb backgroundColor) {
         Cell cell = new Cell()
-                .add(new Paragraph(safe(text)))
+                .add(new Paragraph(text))
                 .setFontSize(8.5f)
                 .setTextAlignment(alignment)
                 .setBorder(new SolidBorder(TABLE_BORDER, 1))

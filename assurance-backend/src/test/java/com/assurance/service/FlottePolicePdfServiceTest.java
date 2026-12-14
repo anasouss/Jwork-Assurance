@@ -40,7 +40,7 @@ class FlottePolicePdfServiceTest {
         try (PDDocument pdf = PDDocument.load(service.generate(1L, 119L, 1L))) {
             String firstPage = pageText(pdf, 1);
             assertThat(firstPage).contains("I. Le tarif", "GARANTIES ASSURÉES", "61000-A-33",
-                    "ESSENCE", "731 730,76", "61005-A-33");
+                    "Énergie", "Essence", "731 730,76", "61005-A-33");
             render(pdf, 0, "fleet-policy.png");
         }
     }

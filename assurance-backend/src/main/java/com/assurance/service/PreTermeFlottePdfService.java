@@ -277,7 +277,7 @@ public class PreTermeFlottePdfService {
         table.addHeaderCell(headerCell("N°\nd'immatric", 2, 1));
         table.addHeaderCell(headerCell("Date de\nMC", 2, 1));
         table.addHeaderCell(headerCell("PF/PTC", 2, 1));
-        table.addHeaderCell(headerCell("ENERGIE", 2, 1));
+        table.addHeaderCell(headerCell(FleetTariffPdfLayout.ENERGY_HEADER, 2, 1));
         table.addHeaderCell(headerCell("VALEURS", 1, valuesColumnsCount));
         table.addHeaderCell(headerCell("GARANTIES ASSUREES", 1, guaranteeColumnsCount)
                 .setBackgroundColor(GUARANTEE_GROUP_BG));
@@ -318,12 +318,12 @@ public class PreTermeFlottePdfService {
             table.addCell(valueCell(value(vehicule.getImmatriculation(), ""), TextAlignment.CENTER, rowBackground));
             table.addCell(valueCell(formatDate(vehicule.getDatePremiereCirculation()), TextAlignment.CENTER, rowBackground));
             table.addCell(valueCell(pfOrPtc(vehicule), TextAlignment.CENTER, rowBackground));
-            table.addCell(valueCell(value(vehicule.getCarburant(), ""), TextAlignment.CENTER, rowBackground));
-            table.addCell(amountCell(formatMoneyOrEmpty(vehicule.getValeurNeuf()), TextAlignment.CENTER, rowBackground));
-            table.addCell(amountCell(formatMoneyOrEmpty(vehicule.getValeurVenale()), TextAlignment.CENTER, rowBackground));
-            table.addCell(amountCell(formatMoneyOrEmpty(vehicule.getValeurGlace()), TextAlignment.CENTER, rowBackground));
+            table.addCell(valueCell(FleetTariffPdfLayout.energyLabel(vehicule.getCarburant()), TextAlignment.CENTER, rowBackground));
+            addInsuredValue(table, vehicule.getValeurNeuf(), rowBackground);
+            addInsuredValue(table, vehicule.getValeurVenale(), rowBackground);
+            addInsuredValue(table, vehicule.getValeurGlace(), rowBackground);
             if (hasDcCapitalColumn) {
-                table.addCell(amountCell(formatMoneyOrEmpty(capitalFor(byCode.get("DC"))), TextAlignment.CENTER, rowBackground));
+                addInsuredValue(table, capitalFor(byCode.get("DC")), rowBackground);
             }
 
             if (garantieCodes.isEmpty()) {
@@ -342,7 +342,8 @@ public class PreTermeFlottePdfService {
                 }
             }
             if (avecPrime) {
-                table.addCell(amountCell(formatPremiumAmount(vehicleTotal), TextAlignment.RIGHT, rowBackground));
+                table.addCell(amountCell(formatPremiumAmount(vehicleTotal), TextAlignment.RIGHT, rowBackground),
+                        FleetTariffPdfLayout.TOTAL_EXTRA);
             }
         }
 
@@ -351,7 +352,8 @@ public class PreTermeFlottePdfService {
                     .add(new Paragraph("TOTAL").setBold())
                     .setTextAlignment(TextAlignment.CENTER)
                     .setBorder(new SolidBorder(TABLE_BORDER, 1.2f)));
-            table.addCell(amountCell(formatPremiumAmount(grandTotal), TextAlignment.RIGHT, null).setBold());
+            table.addCell(amountCell(formatPremiumAmount(grandTotal), TextAlignment.RIGHT, null).setBold(),
+                    FleetTariffPdfLayout.TOTAL_EXTRA);
         }
         return table.fit(document, 8.5f);
     }
@@ -808,6 +810,11 @@ public class PreTermeFlottePdfService {
             cell.setBackgroundColor(backgroundColor);
         }
         return cell;
+    }
+
+    private void addInsuredValue(FleetTariffPdfLayout.TableDraft table, BigDecimal value, DeviceRgb background) {
+        table.addCell(amountCell(formatMoneyOrEmpty(value), TextAlignment.RIGHT, background),
+                FleetTariffPdfLayout.INSURED_VALUE_EXTRA);
     }
 
     private Cell amountCell(String text, TextAlignment alignment, DeviceRgb background) {

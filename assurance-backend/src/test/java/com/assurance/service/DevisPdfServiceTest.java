@@ -211,7 +211,7 @@ class DevisPdfServiceTest {
         contrat.getAssistances().add(AssistanceContrat.builder().vehicule(vehicle).contrat(contrat)
                 .produit("F3-PREMIUM FL").primeTotale(new BigDecimal("355")).build());
         assertTariffLayout("devis-amounts", 842f, "1 731 720,76", "731 730,76", "60 000,00", "30 000,00", "1 555,00",
-                "REMORQUE KRONE", "12/06/2024", "ESSENCE", "F3-PREMIUM FL");
+                "REMORQUE KRONE", "12/06/2024", "Énergie", "Essence", "F3-PREMIUM FL");
     }
 
     @Test
@@ -245,8 +245,15 @@ class DevisPdfServiceTest {
             assertThat(text).contains(amountsOnOneLine);
             var vehicleRow = rowText.entrySet().stream()
                     .filter(row -> row.getValue().toString().contains("VEHICLE-001")).findFirst().orElseThrow();
-            assertThat(fontSizesByRow.get(vehicleRow.getKey())).singleElement()
-                    .satisfies(size -> assertThat(size).isBetween(7.5f, 8.5f));
+            var sizes = new TreeSet<Float>();
+            fontSizesByRow.forEach((y, fonts) -> {
+                if (Math.abs(y - vehicleRow.getKey()) <= 1f) {
+                    sizes.addAll(fonts);
+                }
+            });
+            float base = sizes.first();
+            assertThat(base).isBetween(7.5f, 8.5f);
+            assertThat(sizes).containsExactly(base, base + 0.25f, base + 0.5f);
             assertThat(pdf.getPage(0).getMediaBox().getWidth()).isEqualTo(expectedPageWidth,
                     org.assertj.core.data.Offset.offset(1f));
             Files.write(previews.resolve(name + ".pdf"), bytes);

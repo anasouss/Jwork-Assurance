@@ -9,13 +9,18 @@ import com.itextpdf.layout.element.Cell;
 import com.itextpdf.layout.element.Paragraph;
 import com.itextpdf.layout.element.Table;
 import com.itextpdf.layout.element.Text;
+import com.itextpdf.layout.property.VerticalAlignment;
 
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.DoubleUnaryOperator;
 
 final class FleetTariffPdfLayout {
+    static final String ENERGY_HEADER = "Énergie";
+    static final float INSURED_VALUE_EXTRA = 0.25f;
+    static final float TOTAL_EXTRA = 0.5f;
     private static final float MIN_FONT_SIZE = 7.5f;
 
     private FleetTariffPdfLayout() {}
@@ -41,10 +46,27 @@ final class FleetTariffPdfLayout {
         return amount.replace(' ', '\u00a0');
     }
 
+    static String energyLabel(String value) {
+        if (value == null || value.isBlank()) {
+            return "";
+        }
+        String label = value.strip();
+        if (!label.equals(label.toUpperCase(Locale.ROOT)) && !label.equals(label.toLowerCase(Locale.ROOT))) {
+            return label;
+        }
+        if (label.matches("(?i)GPL|GNV|GNC|GNL|E85|E10|SP95|SP98")) {
+            return label.toUpperCase(Locale.ROOT);
+        }
+        String lower = label.toLowerCase(Locale.FRENCH);
+        return Character.toUpperCase(lower.charAt(0)) + lower.substring(1);
+    }
+
     static final class TableDraft {
         private final Table positions;
         private final List<Cell> headers = new ArrayList<>();
-        private final List<Cell> body = new ArrayList<>();
+        private final List<BodyCell> body = new ArrayList<>();
+
+        private record BodyCell(Cell cell, float fontExtra) {}
 
         TableDraft(int columns) {
             positions = new Table(columns);
@@ -56,8 +78,12 @@ final class FleetTariffPdfLayout {
         }
 
         void addCell(Cell cell) {
+            addCell(cell, 0);
+        }
+
+        void addCell(Cell cell, float fontExtra) {
             positions.addCell(cell);
-            body.add(cell);
+            body.add(new BodyCell(cell, fontExtra));
         }
 
         FittedTable fit(Document document, float preferredSize) throws IOException {
@@ -68,8 +94,15 @@ final class FleetTariffPdfLayout {
             for (Cell cell : headers) {
                 measure(cell, measurementFont, textWidths, insets, true);
             }
-            for (Cell cell : body) {
+            float[] extraWidths = new float[columns];
+            for (BodyCell entry : body) {
+                Cell cell = entry.cell();
                 measure(cell, measurementFont, textWidths, insets, false);
+                if (entry.fontExtra() > 0 && cell.getColspan() == 1) {
+                    int column = cell.getCol();
+                    extraWidths[column] = Math.max(extraWidths[column],
+                            textWidth(cell, measurementFont, false) * entry.fontExtra());
+                }
             }
             for (Cell cell : headers) {
                 if (cell.getColspan() > 1) {
@@ -90,7 +123,7 @@ final class FleetTariffPdfLayout {
             Fit fit = FleetTariffPdfLayout.fit(preferredSize, margins, size -> {
                 double width = 0;
                 for (int column = 0; column < columns; column++) {
-                    width += textWidths[column] * size + insets[column];
+                    width += textWidths[column] * size + extraWidths[column] + insets[column];
                 }
                 return width;
             });
@@ -98,7 +131,7 @@ final class FleetTariffPdfLayout {
             float[] widths = new float[columns];
             float minimum = 0;
             for (int column = 0; column < columns; column++) {
-                widths[column] = textWidths[column] * fit.fontSize() + insets[column];
+                widths[column] = textWidths[column] * fit.fontSize() + extraWidths[column] + insets[column];
                 minimum += widths[column];
             }
             for (int column = 0; column < columns; column++) {
@@ -107,7 +140,8 @@ final class FleetTariffPdfLayout {
 
             Table result = new Table(widths).setWidth(available).setFixedLayout().setKeepTogether(false);
             headers.forEach(cell -> result.addHeaderCell(cell.setFontSize(fit.fontSize())));
-            body.forEach(cell -> result.addCell(cell.setFontSize(fit.fontSize())));
+            body.forEach(entry -> result.addCell(entry.cell().setFontSize(fit.fontSize() + entry.fontExtra())
+                    .setVerticalAlignment(VerticalAlignment.MIDDLE)));
             return new FittedTable(fit.pageSize(), result);
         }
 

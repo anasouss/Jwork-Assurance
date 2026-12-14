@@ -244,7 +244,7 @@ public class FlottePolicePdfService {
             addHeader(table, "PF/PTC", 2, 1, HEADER_BG, tableStyle);
         }
         if (showEnergy) {
-            addHeader(table, "ÉNERGIE", 2, 1, HEADER_BG, tableStyle);
+            addHeader(table, FleetTariffPdfLayout.ENERGY_HEADER, 2, 1, HEADER_BG, tableStyle);
         }
         addHeader(table, "VALEURS", 1, valueColumns, HEADER_BG, tableStyle);
         addHeader(table, "GARANTIES ASSURÉES", 1, guaranteeColumns, GUARANTEE_GROUP_BG, tableStyle);
@@ -288,13 +288,13 @@ public class FlottePolicePdfService {
                 table.addCell(valueCell(target.pfOuPtc(), TextAlignment.CENTER, tableStyle));
             }
             if (showEnergy) {
-                table.addCell(valueCell(target.energie(), TextAlignment.CENTER, tableStyle));
+                table.addCell(valueCell(FleetTariffPdfLayout.energyLabel(target.energie()), TextAlignment.CENTER, tableStyle));
             }
-            table.addCell(amountCell(formatMoneyOrEmpty(target.valeurNeuf()), TextAlignment.CENTER, tableStyle));
-            table.addCell(amountCell(formatMoneyOrEmpty(target.valeurVenale()), TextAlignment.CENTER, tableStyle));
-            table.addCell(amountCell(formatMoneyOrEmpty(target.valeurGlace()), TextAlignment.CENTER, tableStyle));
+            addInsuredValue(table, target.valeurNeuf(), tableStyle);
+            addInsuredValue(table, target.valeurVenale(), tableStyle);
+            addInsuredValue(table, target.valeurGlace(), tableStyle);
             if (hasDcCapital) {
-                table.addCell(amountCell(formatMoneyOrEmpty(capitalFor(rowGuarantees, "DC")), TextAlignment.CENTER, tableStyle));
+                addInsuredValue(table, capitalFor(rowGuarantees, "DC"), tableStyle);
             }
             if (codes.isEmpty() && !showAssistance) {
                 table.addCell(valueCell("-", TextAlignment.CENTER, tableStyle));
@@ -306,7 +306,7 @@ public class FlottePolicePdfService {
                 table.addCell(amountCell(formatMoneyOrEmpty(assistancePrime), TextAlignment.RIGHT, tableStyle)
                         .setBackgroundColor(ASSISTANCE_BG));
             }
-            table.addCell(amountCell(formatMoney(rowTotal), TextAlignment.RIGHT, tableStyle).setBold());
+            table.addCell(amountCell(formatMoney(rowTotal), TextAlignment.RIGHT, tableStyle), FleetTariffPdfLayout.TOTAL_EXTRA);
         }
 
         table.addCell(new Cell(1, columnCount - 1)
@@ -315,7 +315,8 @@ public class FlottePolicePdfService {
                 .setTextAlignment(TextAlignment.CENTER)
                 .setBorder(new SolidBorder(BORDER, 1.2f))
                 .setPadding(tableStyle.padding()));
-        table.addCell(amountCell(formatMoney(rowsTotal), TextAlignment.RIGHT, tableStyle).setBold());
+        table.addCell(amountCell(formatMoney(rowsTotal), TextAlignment.RIGHT, tableStyle).setBold(),
+                FleetTariffPdfLayout.TOTAL_EXTRA);
         return table.fit(document, tableStyle.fontSize());
     }
 
@@ -675,6 +676,11 @@ public class FlottePolicePdfService {
 
     private Cell assistanceCell(String content, TableStyle style) {
         return valueCell(content, TextAlignment.CENTER, style).setBackgroundColor(ASSISTANCE_BG);
+    }
+
+    private void addInsuredValue(FleetTariffPdfLayout.TableDraft table, BigDecimal value, TableStyle style) {
+        table.addCell(amountCell(formatMoneyOrEmpty(value), TextAlignment.RIGHT, style),
+                FleetTariffPdfLayout.INSURED_VALUE_EXTRA);
     }
 
     private Cell amountCell(String content, TextAlignment alignment, TableStyle style) {

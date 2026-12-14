@@ -629,7 +629,7 @@ function ModeCell({
 }) {
   const modes = allowedModes(garantie);
   if (modes.length <= 1) {
-    return <Badge variant="outline" className="justify-self-center">{modeLabel(value)}</Badge>;
+    return <Badge variant="outline" className="justify-self-start">{modeLabel(value)}</Badge>;
   }
   return (
     <Select value={value} disabled={disabled} onValueChange={onChange}>

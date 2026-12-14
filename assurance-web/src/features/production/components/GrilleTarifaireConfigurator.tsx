@@ -126,6 +126,7 @@ function GrilleTarifaireConfigurator({
   const [selectedUsageId, setSelectedUsageId] = useState("");
   const [nextUsageId, setNextUsageId] = useState<string | null>(null);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const [draftUsageId, setDraftUsageId] = useState("");
   const [drafts, setDrafts] = useState<MatrixLine[]>([]);
   const [personneDrafts, setPersonneDrafts] = useState<PersonneMatrixLine[]>([]);
 
@@ -198,16 +199,16 @@ function GrilleTarifaireConfigurator({
 
   useEffect(() => {
     if (hasUnsavedChanges) return;
-    setDrafts(buildDrafts(vehicleGaranties, (lignes.data ?? []).filter((ligne) => String(ligne.usageId ?? "") === activeUsageId)));
-  }, [activeUsageId, hasUnsavedChanges, lignes.data, vehicleGaranties]);
-
-  useEffect(() => {
-    if (hasUnsavedChanges) return;
+    setDrafts(buildDrafts(
+      vehicleGaranties,
+      (lignes.data ?? []).filter((ligne) => String(ligne.usageId ?? "") === activeUsageId)
+    ));
     setPersonneDrafts(buildPersonneDrafts(
       personneGaranties,
       (formules.data ?? []).filter((formule) => String(formule.usageId ?? "") === activeUsageId)
     ));
-  }, [activeUsageId, formules.data, hasUnsavedChanges, personneGaranties]);
+    setDraftUsageId(activeUsageId);
+  }, [activeUsageId, formules.data, hasUnsavedChanges, lignes.data, personneGaranties, vehicleGaranties]);
 
   const saveConfiguration = useMutation({
     mutationFn: (payload: UpsertGrilleUsageConfigurationRequest) =>
@@ -355,8 +356,9 @@ function GrilleTarifaireConfigurator({
     });
   };
 
+  const editorDisabled = !canEdit || saveConfiguration.isPending;
   const matrix = (
-    <fieldset disabled={!canEdit || saveConfiguration.isPending} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <div key={activeUsageId} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <div className="@container min-w-0 rounded-md border bg-white dark:bg-card">
         <div className="flex items-center justify-between border-b px-3 py-2">
           <div className="text-sm font-semibold text-blue-600">Garanties véhicule</div>
@@ -380,7 +382,7 @@ function GrilleTarifaireConfigurator({
             {!configurationLoading ? draftGroups.map(({ garantie, drafts: groupDrafts }) => {
               const baseDraft = groupDrafts.find((draft) => draft.baseRow) ?? emptyDraft(garantie);
               const mode = baseDraft.modeTarification || defaultMode(garantie);
-              const enabled = baseDraft.checked;
+              const editable = baseDraft.checked && !editorDisabled;
               const multiEntry = canAddMultipleRows(garantie, mode);
               const extraDrafts = multiEntry
                 ? groupDrafts.filter((draft) => !draft.baseRow && (draft.modeTarification || defaultMode(garantie)) === mode)
@@ -398,7 +400,8 @@ function GrilleTarifaireConfigurator({
                         <label className="flex min-w-0 items-start gap-2 font-semibold">
                           <Checkbox
                             className="mt-0.5 shrink-0"
-                            checked={enabled}
+                            checked={baseDraft.checked}
+                            disabled={editorDisabled}
                             onCheckedChange={(checked) => setVehicleGarantieEnabled(garantie, baseDraft, checked === true)}
                           />
                           <span className="[overflow-wrap:anywhere]">{garantieLabel(garantie)}</span>
@@ -409,7 +412,7 @@ function GrilleTarifaireConfigurator({
                       <ModeCell
                         garantie={garantie}
                         value={rowMode}
-                        disabled={!enabled || index > 0}
+                        disabled={!editable || index > 0}
                         onChange={(value) => {
                           updateDraft(draft.localKey, normalizeModePatch(value));
                           if (draft.baseRow && !canAddMultipleRows(garantie, value)) {
@@ -420,35 +423,35 @@ function GrilleTarifaireConfigurator({
                     </PricingDraftField>
                     <PricingDraftField label="Taux de valeur" vehicle>
                       <NumberCell
-                        disabled={!enabled || rowMode !== "TAUX"}
+                        disabled={!editable || rowMode !== "TAUX"}
                         value={draft.taux}
                         onChange={(value) => updateDraft(draft.localKey, { taux: value })}
                       />
                     </PricingDraftField>
                     <PricingDraftField label="Taux franchise" vehicle>
                       <NumberCell
-                        disabled={!enabled || !hasFranchise(garantie)}
+                        disabled={!editable || !hasFranchise(garantie)}
                         value={draft.tauxFranchise}
                         onChange={(value) => updateDraft(draft.localKey, { tauxFranchise: value })}
                       />
                     </PricingDraftField>
                     <PricingDraftField label="Franchise minimale" vehicle>
                       <MoneyCell
-                        disabled={!enabled || !hasFranchiseMinimale(garantie)}
+                        disabled={!editable || !hasFranchiseMinimale(garantie)}
                         value={draft.franchiseMinimale}
                         onChange={(value) => updateDraft(draft.localKey, { franchiseMinimale: value })}
                       />
                     </PricingDraftField>
                     <PricingDraftField label="Capital" vehicle>
                       <MoneyCell
-                        disabled={!enabled || rowMode !== "CAPITAL"}
+                        disabled={!editable || rowMode !== "CAPITAL"}
                         value={draft.capital}
                         onChange={(value) => updateDraft(draft.localKey, { capital: value })}
                       />
                     </PricingDraftField>
                     <PricingDraftField label="Prime" vehicle>
                       <MoneyCell
-                        disabled={!enabled || (rowMode !== "CAPITAL" && rowMode !== "PRIME_FIXE")}
+                        disabled={!editable || (rowMode !== "CAPITAL" && rowMode !== "PRIME_FIXE")}
                         value={draft.prime}
                         onChange={(value) => updateDraft(draft.localKey, { prime: value })}
                       />
@@ -462,7 +465,7 @@ function GrilleTarifaireConfigurator({
                           className="size-8 text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700 dark:text-emerald-400 dark:hover:bg-emerald-950/30 dark:hover:text-emerald-300"
                           aria-label="Ajouter une ligne tarifaire"
                           title="Ajouter une ligne"
-                          disabled={!enabled}
+                          disabled={!editable}
                           onClick={() => addDraft(garantie, rowMode)}
                         >
                           <Plus className="size-4" />
@@ -476,7 +479,7 @@ function GrilleTarifaireConfigurator({
                           className="size-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
                           aria-label="Supprimer la ligne tarifaire"
                           title="Supprimer la ligne"
-                          disabled={!enabled}
+                          disabled={!editable}
                           onClick={() => removeDraft(draft)}
                         >
                           <Trash2 className="size-4" />
@@ -500,6 +503,7 @@ function GrilleTarifaireConfigurator({
           addDraft={addPersonneDraft}
           removeDraft={removePersonneDraft}
           loading={configurationLoading}
+          disabled={editorDisabled}
         />
       ) : null}
 
@@ -509,7 +513,7 @@ function GrilleTarifaireConfigurator({
           Enregistrer l'usage
         </PermissionButton>
       </div>
-    </fieldset>
+    </div>
   );
 
   return (
@@ -579,7 +583,9 @@ function GrilleTarifaireConfigurator({
                 </UsagePicker>
               ) : null}
             </div>
-            {activeUsage ? matrix : (
+            {activeUsage ? (draftUsageId === activeUsageId ? matrix : (
+              <p role="status" className="text-sm text-muted-foreground">Chargement de l’usage...</p>
+            )) : (
               <p className="text-sm text-muted-foreground">
                 {eligibleUsages.length ? "Aucun usage configuré." : "Aucun usage disponible pour cette grille."}
               </p>
@@ -686,6 +692,7 @@ function PersonnesLinesTable({
   addDraft,
   removeDraft,
   loading,
+  disabled,
 }: {
   groups: { garantie: ReferenceOption; drafts: PersonneMatrixLine[] }[];
   activeUsage: ReferenceOption | null;
@@ -694,6 +701,7 @@ function PersonnesLinesTable({
   addDraft: (garantie: ReferenceOption) => void;
   removeDraft: (draft: PersonneMatrixLine) => void;
   loading: boolean;
+  disabled: boolean;
 }) {
   return (
     <div className="@container min-w-0 rounded-md border bg-white dark:bg-card">
@@ -735,7 +743,7 @@ function PersonnesLinesTable({
             groups.map(({ garantie, drafts: groupDrafts }) => {
               const baseDraft = groupDrafts.find((draft) => draft.baseRow) ?? emptyPersonneDraft(garantie);
               const extraDrafts = groupDrafts.filter((draft) => !draft.baseRow);
-              const groupEnabled = baseDraft.checked;
+              const editable = baseDraft.checked && !disabled;
               const allDrafts = [baseDraft, ...extraDrafts];
               const canAddFormula = canAddMultipleRows(garantie);
               return allDrafts.map((draft, index) => (
@@ -747,7 +755,8 @@ function PersonnesLinesTable({
                     <TableCell rowSpan={allDrafts.length} className="col-span-full min-w-0 whitespace-normal p-0 @min-[65rem]:p-2">
                       <label className="flex items-center gap-2 font-semibold">
                         <Checkbox
-                          checked={groupEnabled}
+                          checked={baseDraft.checked}
+                          disabled={disabled}
                           className="shrink-0"
                           onCheckedChange={(value) => setGarantieEnabled(garantie, value === true)}
                         />
@@ -758,7 +767,7 @@ function PersonnesLinesTable({
                   <PricingDraftField label="Formule">
                       <Input
                         className="h-9 min-w-0 px-2"
-                        disabled={!groupEnabled}
+                        disabled={!editable}
                         value={draft.formule ?? ""}
                         onChange={(event) => updateDraft(draft.localKey, { formule: event.target.value })}
                       />
@@ -767,7 +776,7 @@ function PersonnesLinesTable({
                     <PricingDraftField key={key} label={label}>
                       <MoneyInput
                         className="h-9 min-w-0 px-2 text-right tabular-nums"
-                        disabled={!groupEnabled}
+                        disabled={!editable}
                         value={draft[key]}
                         onValueChange={(value) => updateDraft(draft.localKey, { [key]: value })}
                       />
@@ -782,7 +791,7 @@ function PersonnesLinesTable({
                           className="size-8 text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700 dark:text-emerald-400 dark:hover:bg-emerald-950/30 dark:hover:text-emerald-300"
                           aria-label="Ajouter une formule"
                           title="Ajouter une formule"
-                          disabled={!groupEnabled}
+                          disabled={!editable}
                           onClick={() => addDraft(garantie)}
                         >
                           <Plus className="size-4" />
@@ -796,7 +805,7 @@ function PersonnesLinesTable({
                           className="size-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
                           aria-label="Supprimer la formule"
                           title="Supprimer la formule"
-                          disabled={!groupEnabled}
+                          disabled={!editable}
                           onClick={() => removeDraft(draft)}
                         >
                           <Trash2 className="size-4" />

@@ -470,6 +470,7 @@ export function ContractTargetsSection({
                     };
                   })}
                   activeKey={targetKey(activeVehiculeTarget)}
+                  compact={showInfoSections && activeTargetPart === "info"}
                   onSelect={setActiveKey}
                 />
                 {allowTargetChanges ? (
@@ -948,10 +949,12 @@ function vehicleSearchKey(text: string) {
 function VehicleNavigator({
   entries,
   activeKey,
+  compact,
   onSelect,
 }: {
   entries: VehicleNavigationEntry[];
   activeKey: string;
+  compact: boolean;
   onSelect: (key: string) => void;
 }) {
   const [search, setSearch] = useState({ activeKey, value: "" });
@@ -1019,7 +1022,10 @@ function VehicleNavigator({
           ref={listRef}
           role="group"
           aria-label="Véhicules"
-          className="grid max-h-[29.75rem] min-h-0 content-start gap-2 overflow-y-auto overscroll-contain p-0.5 [scrollbar-color:var(--muted-foreground)_transparent] [scrollbar-width:thin]"
+          className={cn(
+            "grid min-h-0 content-start gap-2 overflow-y-auto overscroll-contain p-0.5 [scrollbar-color:var(--muted-foreground)_transparent] [scrollbar-width:thin]",
+            compact && "max-h-[29.75rem]",
+          )}
         >
           {matchingEntries.length === 0 ? (
             <p role="status" className="px-2 py-3 text-sm text-muted-foreground">Aucun véhicule trouvé.</p>

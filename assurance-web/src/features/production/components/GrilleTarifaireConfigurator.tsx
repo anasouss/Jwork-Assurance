@@ -68,7 +68,7 @@ export function GrilleTarifaireConfiguratorSheet({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         side="right"
-        overlayClassName="bg-black/35 backdrop-blur-[2px]"
+        overlayClassName="bg-black/35 backdrop-blur-[4px]"
         className="inset-y-2 right-2 h-auto w-[min(calc(100%_-_1rem),1180px)] gap-0 overflow-hidden rounded-lg border shadow-xl sm:inset-y-3 sm:right-3 sm:w-[min(calc(100%_-_1.5rem),1180px)] sm:max-w-none"
       >
         {grille ? (
@@ -614,6 +614,20 @@ function usageTabLabel(usage: ReferenceOption) {
   return usage.code ? `Usage ${usage.code}` : usage.libelle;
 }
 
+function usageSearchText(value: string) {
+  return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
+}
+
+function matchUsage(_value: string, search: string, keywords: string[] = []) {
+  const query = usageSearchText(search);
+  if (!query) return 1;
+  const code = usageSearchText(keywords[0] ?? "");
+  if (code === query) return 1;
+  if (code.startsWith(query)) return 0.9;
+  const label = usageSearchText(keywords[1] ?? "");
+  return query.split(/\s+/).every((token) => code.includes(token) || label.includes(token)) ? 0.5 : 0;
+}
+
 function UsagePicker({ usages, activeId, onSelect, children }: {
   usages: ReferenceOption[];
   activeId?: string;
@@ -625,7 +639,7 @@ function UsagePicker({ usages, activeId, onSelect, children }: {
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{children}</PopoverTrigger>
       <PopoverContent align="start" className="z-[60] w-80 max-w-[calc(100vw_-_2rem)] p-0">
-        <Command>
+        <Command filter={matchUsage}>
           <CommandInput aria-label="Rechercher un usage" placeholder="Code ou nom de l’usage" />
           <CommandList>
             <CommandEmpty>Aucun usage trouvé.</CommandEmpty>

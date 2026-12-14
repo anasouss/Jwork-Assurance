@@ -21,6 +21,8 @@ final class FleetTariffPdfLayout {
     static final String ENERGY_HEADER = "Énergie";
     static final float INSURED_VALUE_EXTRA = 0.25f;
     static final float TOTAL_EXTRA = 0.5f;
+    static final float ASSISTANCE_PRODUCT_EXTRA = -1f;
+    static final float AMOUNT_BOOST = 0.25f;
     private static final float MIN_FONT_SIZE = 7.5f;
 
     private FleetTariffPdfLayout() {}
@@ -44,6 +46,10 @@ final class FleetTariffPdfLayout {
 
     static String unbrokenAmount(String amount) {
         return amount.replace(' ', '\u00a0');
+    }
+
+    static float fontSize(float baseSize, float extra) {
+        return Math.max(7f, baseSize + extra);
     }
 
     static String energyLabel(String value) {
@@ -95,13 +101,19 @@ final class FleetTariffPdfLayout {
                 measure(cell, measurementFont, textWidths, insets, true);
             }
             float[] extraWidths = new float[columns];
+            float[] assistanceWidths = new float[columns];
+            float[] amountWidths = new float[columns];
+            boolean hasAssistance = false;
             for (BodyCell entry : body) {
                 Cell cell = entry.cell();
-                measure(cell, measurementFont, textWidths, insets, false);
+                boolean assistance = entry.fontExtra() == ASSISTANCE_PRODUCT_EXTRA;
+                measure(cell, measurementFont, assistance ? assistanceWidths : textWidths, insets, false);
+                hasAssistance |= assistance;
                 if (entry.fontExtra() > 0 && cell.getColspan() == 1) {
                     int column = cell.getCol();
-                    extraWidths[column] = Math.max(extraWidths[column],
-                            textWidth(cell, measurementFont, false) * entry.fontExtra());
+                    float width = textWidth(cell, measurementFont, false);
+                    amountWidths[column] = Math.max(amountWidths[column], width);
+                    extraWidths[column] = Math.max(extraWidths[column], width * entry.fontExtra());
                 }
             }
             for (Cell cell : headers) {
@@ -120,29 +132,44 @@ final class FleetTariffPdfLayout {
             }
 
             float margins = document.getLeftMargin() + document.getRightMargin();
-            Fit fit = FleetTariffPdfLayout.fit(preferredSize, margins, size -> {
-                double width = 0;
-                for (int column = 0; column < columns; column++) {
-                    width += textWidths[column] * size + extraWidths[column] + insets[column];
-                }
-                return width;
-            });
+            Fit fit = FleetTariffPdfLayout.fit(preferredSize, margins, size -> sumWidths(columnWidths(
+                    (float) size, 0, textWidths, extraWidths, assistanceWidths, amountWidths, insets)));
             float available = fit.pageSize().getWidth() - margins;
-            float[] widths = new float[columns];
-            float minimum = 0;
-            for (int column = 0; column < columns; column++) {
-                widths[column] = textWidths[column] * fit.fontSize() + extraWidths[column] + insets[column];
-                minimum += widths[column];
-            }
+            float[] boostedWidths = columnWidths(fit.fontSize(), AMOUNT_BOOST,
+                    textWidths, extraWidths, assistanceWidths, amountWidths, insets);
+            boolean boostAmounts = hasAssistance && fit.pageSize().getWidth() == PageSize.A4.rotate().getWidth()
+                    && sumWidths(boostedWidths) <= available;
+            float[] widths = boostAmounts ? boostedWidths : columnWidths(fit.fontSize(), 0,
+                    textWidths, extraWidths, assistanceWidths, amountWidths, insets);
+            float minimum = sumWidths(widths);
             for (int column = 0; column < columns; column++) {
                 widths[column] *= available / minimum;
             }
 
             Table result = new Table(widths).setWidth(available).setFixedLayout().setKeepTogether(false);
             headers.forEach(cell -> result.addHeaderCell(cell.setFontSize(fit.fontSize())));
-            body.forEach(entry -> result.addCell(entry.cell().setFontSize(fit.fontSize() + entry.fontExtra())
+            body.forEach(entry -> result.addCell(entry.cell().setFontSize(fontSize(fit.fontSize(),
+                            entry.fontExtra() + (boostAmounts && entry.fontExtra() > 0 ? AMOUNT_BOOST : 0)))
                     .setVerticalAlignment(VerticalAlignment.MIDDLE)));
             return new FittedTable(fit.pageSize(), result);
+        }
+
+        private float[] columnWidths(float size, float boost, float[] textWidths, float[] extraWidths,
+                float[] assistanceWidths, float[] amountWidths, float[] insets) {
+            float[] widths = new float[textWidths.length];
+            for (int column = 0; column < widths.length; column++) {
+                widths[column] = Math.max(textWidths[column] * size + extraWidths[column] + amountWidths[column] * boost,
+                        assistanceWidths[column] * fontSize(size, ASSISTANCE_PRODUCT_EXTRA)) + insets[column];
+            }
+            return widths;
+        }
+
+        private float sumWidths(float[] widths) {
+            float sum = 0;
+            for (float width : widths) {
+                sum += width;
+            }
+            return sum;
         }
 
         private void measure(Cell cell, PdfFont font, float[] widths, float[] insets, boolean header) {

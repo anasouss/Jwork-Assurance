@@ -302,7 +302,8 @@ public class FlottePolicePdfService {
                 codes.forEach(code -> table.addCell(guaranteeCell(markerFor(rowGuarantees, code), tableStyle)));
             }
             if (showAssistance) {
-                table.addCell(assistanceCell(assistanceFor(contrat, target), tableStyle));
+                table.addCell(assistanceCell(assistanceFor(contrat, target), tableStyle),
+                        FleetTariffPdfLayout.ASSISTANCE_PRODUCT_EXTRA);
                 table.addCell(amountCell(formatMoneyOrEmpty(assistancePrime), TextAlignment.RIGHT, tableStyle)
                         .setBackgroundColor(ASSISTANCE_BG));
             }
@@ -679,7 +680,7 @@ public class FlottePolicePdfService {
     }
 
     private void addInsuredValue(FleetTariffPdfLayout.TableDraft table, BigDecimal value, TableStyle style) {
-        table.addCell(amountCell(formatMoneyOrEmpty(value), TextAlignment.RIGHT, style),
+        table.addCell(amountCell(formatMoneyOrEmpty(value), TextAlignment.CENTER, style),
                 FleetTariffPdfLayout.INSURED_VALUE_EXTRA);
     }
 

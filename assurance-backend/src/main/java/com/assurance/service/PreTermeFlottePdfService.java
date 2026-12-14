@@ -333,7 +333,8 @@ public class PreTermeFlottePdfService {
                     if ("ASSISTANCE".equals(code)) {
                         Set<String> products = assistanceProductsByVehicule.get(vehicule.getId());
                         String text = products == null || products.isEmpty() ? "" : String.join(" / ", products);
-                        table.addCell(valueCell(text, TextAlignment.CENTER, text.isEmpty() ? rowBackground : ASSISTANCE_VALUE_BG));
+                        table.addCell(valueCell(text, TextAlignment.CENTER, text.isEmpty() ? rowBackground : ASSISTANCE_VALUE_BG),
+                                FleetTariffPdfLayout.ASSISTANCE_PRODUCT_EXTRA);
                         continue;
                     }
                     List<ContratGarantie> details = byCode.get(code);
@@ -813,7 +814,7 @@ public class PreTermeFlottePdfService {
     }
 
     private void addInsuredValue(FleetTariffPdfLayout.TableDraft table, BigDecimal value, DeviceRgb background) {
-        table.addCell(amountCell(formatMoneyOrEmpty(value), TextAlignment.RIGHT, background),
+        table.addCell(amountCell(formatMoneyOrEmpty(value), TextAlignment.CENTER, background),
                 FleetTariffPdfLayout.INSURED_VALUE_EXTRA);
     }
 

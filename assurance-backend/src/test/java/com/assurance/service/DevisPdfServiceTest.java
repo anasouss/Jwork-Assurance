@@ -228,12 +228,14 @@ class DevisPdfServiceTest {
         byte[] bytes = service.generate(1L, 10L, null);
         try (PDDocument pdf = PDDocument.load(bytes)) {
             var fontSizesByRow = new HashMap<Float, TreeSet<Float>>();
+            var firstSizeByRow = new HashMap<Float, Float>();
             var rowText = new HashMap<Float, StringBuilder>();
             var stripper = new PDFTextStripper() {
                 @Override
                 protected void writeString(String text, List<TextPosition> positions) throws java.io.IOException {
                     for (TextPosition position : positions) {
                         float y = position.getYDirAdj();
+                        firstSizeByRow.putIfAbsent(y, position.getFontSize());
                         fontSizesByRow.computeIfAbsent(y, ignored -> new TreeSet<>()).add(position.getFontSize());
                         rowText.computeIfAbsent(y, ignored -> new StringBuilder()).append(position.getUnicode());
                     }
@@ -251,9 +253,11 @@ class DevisPdfServiceTest {
                     sizes.addAll(fonts);
                 }
             });
-            float base = sizes.first();
+            float base = firstSizeByRow.get(vehicleRow.getKey());
             assertThat(base).isBetween(7.5f, 8.5f);
-            assertThat(sizes).containsExactly(base, base + 0.25f, base + 0.5f);
+            sizes.headSet(base).clear();
+            float boost = sizes.contains(base + 0.75f) ? 0.25f : 0;
+            assertThat(sizes).containsExactly(base, base + 0.25f + boost, base + 0.5f + boost);
             assertThat(pdf.getPage(0).getMediaBox().getWidth()).isEqualTo(expectedPageWidth,
                     org.assertj.core.data.Offset.offset(1f));
             Files.write(previews.resolve(name + ".pdf"), bytes);

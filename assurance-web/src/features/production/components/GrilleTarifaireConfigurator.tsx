@@ -443,6 +443,17 @@ export function GrilleTarifaireConfigurator({
   );
 }
 
+const PERSONNE_AMOUNT_COLUMNS = [
+  { key: "montantDeces", label: "Décès" },
+  { key: "montantInvalidite", label: "Invalidité" },
+  { key: "montantFraisMedicaux", label: "Frais médicaux", secondLine: "médicaux" },
+  { key: "montantFraisHospitalisation", label: "Frais hospitalisation", secondLine: "hospitalisation", wide: true },
+  { key: "montantFraisFuneraires", label: "Frais funéraires", secondLine: "funéraires" },
+  { key: "montantFraisChirurgie", label: "Frais chirurgie", secondLine: "chirurgie" },
+  { key: "primeNette", label: "Prime", financial: true },
+  { key: "accessoire", label: "Accessoire", financial: true },
+] as const;
+
 function PersonnesLinesTable({
   groups,
   activeUsage,
@@ -461,93 +472,90 @@ function PersonnesLinesTable({
   loading: boolean;
 }) {
   return (
-    <div className="overflow-x-auto rounded-md border">
+    <div className="@container min-w-0 rounded-md border">
       <div className="flex items-center justify-between gap-3 border-b px-3 py-2">
         <div className="text-sm font-semibold text-blue-600">Garanties personnes</div>
         {activeUsage ? <Badge variant="outline">{activeUsage.code ? `Usage ${activeUsage.code}` : activeUsage.libelle}</Badge> : null}
       </div>
-      <Table className="min-w-[1320px]">
-        <TableHeader>
+      <table className="block w-full table-fixed border-collapse text-sm @min-[65rem]:table">
+        <TableHeader className="hidden @min-[65rem]:table-header-group">
           <TableRow>
-            <TableHead className="w-10">#</TableHead>
-            <TableHead className="w-24">Garantie</TableHead>
-            <TableHead className="w-28">Formule</TableHead>
-            <TableHead className="w-32 text-right">Décès</TableHead>
-            <TableHead className="w-32 text-right">Invalidité</TableHead>
-            <TableHead className="w-36 text-right">Frais médicaux</TableHead>
-            <TableHead className="w-44 text-right">Frais hospitalisation</TableHead>
-            <TableHead className="w-40 text-right">Frais funéraires</TableHead>
-            <TableHead className="w-40 text-right">Frais chirurgie</TableHead>
-            <TableHead className="w-28 text-right">Prime</TableHead>
-            <TableHead className="w-32 text-right">Accessoire</TableHead>
-            <TableHead className="w-16 text-right"></TableHead>
+            <TableHead scope="col">Garantie</TableHead>
+            <TableHead scope="col" className="w-32">Formule</TableHead>
+            {PERSONNE_AMOUNT_COLUMNS.map((column) => (
+              <TableHead
+                key={column.key}
+                scope="col"
+                className={`${"wide" in column ? "w-28" : "w-[5.75rem]"} whitespace-normal py-2 leading-tight ${"financial" in column ? "text-right" : "text-center"}`}
+              >
+                {"secondLine" in column ? <>Frais<br />{column.secondLine}</> : column.label}
+              </TableHead>
+            ))}
+            <TableHead scope="col" aria-label="Actions" className="w-10" />
           </TableRow>
         </TableHeader>
-        <TableBody>
-          {loading ? <TableRowsSkeleton rows={4} colSpan={12} /> : groups.length === 0 ? (
-            <TableRow>
-              <TableCell colSpan={12} className="py-8 text-center text-muted-foreground">Aucune garantie personne disponible.</TableCell>
-            </TableRow>
+        <TableBody className="block @min-[65rem]:table-row-group">
+          {loading || groups.length === 0 ? (
+            <>
+              {loading ? (
+                <TableRowsSkeleton rows={4} colSpan={11} cellClassName="block px-3 py-3 @min-[65rem]:table-cell" />
+              ) : (
+                <TableRow className="block @min-[65rem]:table-row">
+                  <TableCell colSpan={11} className="block whitespace-normal py-8 text-center text-muted-foreground @min-[65rem]:table-cell">
+                    Aucune garantie personne disponible.
+                  </TableCell>
+                </TableRow>
+              )}
+            </>
           ) : (
             groups.map(({ garantie, drafts: groupDrafts }) => {
               const baseDraft = groupDrafts.find((draft) => draft.baseRow) ?? emptyPersonneDraft(garantie);
               const extraDrafts = groupDrafts.filter((draft) => !draft.baseRow);
               const groupEnabled = baseDraft.checked;
               const allDrafts = [baseDraft, ...extraDrafts];
+              const canAddFormula = canAddMultipleRows(garantie);
               return allDrafts.map((draft, index) => (
-                <TableRow key={draft.localKey}>
+                <TableRow
+                  key={draft.localKey}
+                  className="grid grid-cols-1 gap-x-3 gap-y-2 px-3 py-3 @min-[24rem]:grid-cols-2 @min-[40rem]:grid-cols-3 @min-[65rem]:table-row"
+                >
                   {index === 0 ? (
-                    <>
-                      <TableCell rowSpan={allDrafts.length} className="align-middle">
+                    <TableCell rowSpan={allDrafts.length} className="col-span-full min-w-0 whitespace-normal p-0 @min-[65rem]:p-2">
+                      <label className="flex items-center gap-2 font-semibold">
                         <Checkbox
                           checked={groupEnabled}
+                          className="shrink-0"
                           onCheckedChange={(value) => setGarantieEnabled(garantie, value === true)}
                         />
-                      </TableCell>
-                      <TableCell rowSpan={allDrafts.length} className="align-middle font-semibold">
-                        {garantie.code || garantie.libelle}
-                      </TableCell>
-                    </>
+                        <span>{garantie.code || garantie.libelle}</span>
+                      </label>
+                    </TableCell>
                   ) : null}
-                  <TableCell>
-                    <Input
-                      className="h-9 w-28 min-w-0"
-                      disabled={!groupEnabled}
-                      value={draft.formule ?? ""}
-                      onChange={(event) => updateDraft(draft.localKey, { formule: event.target.value })}
-                    />
-                  </TableCell>
-                  <TableCell>
-                    <MoneyCell disabled={!groupEnabled} value={draft.montantDeces} onChange={(value) => updateDraft(draft.localKey, { montantDeces: value })} />
-                  </TableCell>
-                  <TableCell>
-                    <MoneyCell disabled={!groupEnabled} value={draft.montantInvalidite} onChange={(value) => updateDraft(draft.localKey, { montantInvalidite: value })} />
-                  </TableCell>
-                  <TableCell>
-                    <MoneyCell disabled={!groupEnabled} value={draft.montantFraisMedicaux} onChange={(value) => updateDraft(draft.localKey, { montantFraisMedicaux: value })} />
-                  </TableCell>
-                  <TableCell>
-                    <MoneyCell disabled={!groupEnabled} value={draft.montantFraisHospitalisation} onChange={(value) => updateDraft(draft.localKey, { montantFraisHospitalisation: value })} />
-                  </TableCell>
-                  <TableCell>
-                    <MoneyCell disabled={!groupEnabled} value={draft.montantFraisFuneraires} onChange={(value) => updateDraft(draft.localKey, { montantFraisFuneraires: value })} />
-                  </TableCell>
-                  <TableCell>
-                    <MoneyCell disabled={!groupEnabled} value={draft.montantFraisChirurgie} onChange={(value) => updateDraft(draft.localKey, { montantFraisChirurgie: value })} />
-                  </TableCell>
-                  <TableCell>
-                    <MoneyCell disabled={!groupEnabled} value={draft.primeNette} onChange={(value) => updateDraft(draft.localKey, { primeNette: value })} />
-                  </TableCell>
-                  <TableCell>
-                    <MoneyCell disabled={!groupEnabled} value={draft.accessoire} onChange={(value) => updateDraft(draft.localKey, { accessoire: value })} />
-                  </TableCell>
-                  <TableCell className="text-right">
-                    {index === 0 && canAddMultipleRows(garantie) ? (
+                  <PersonneDraftField label="Formule">
+                      <Input
+                        className="h-9 min-w-0 px-2"
+                        disabled={!groupEnabled}
+                        value={draft.formule ?? ""}
+                        onChange={(event) => updateDraft(draft.localKey, { formule: event.target.value })}
+                      />
+                  </PersonneDraftField>
+                  {PERSONNE_AMOUNT_COLUMNS.map(({ key, label }) => (
+                    <PersonneDraftField key={key} label={label}>
+                      <MoneyInput
+                        className="h-9 min-w-0 px-2 text-right tabular-nums"
+                        disabled={!groupEnabled}
+                        value={draft[key]}
+                        onValueChange={(value) => updateDraft(draft.localKey, { [key]: value })}
+                      />
+                    </PersonneDraftField>
+                  ))}
+                  <TableCell className={`col-span-full p-0 text-right @min-[65rem]:table-cell @min-[65rem]:px-1 ${index === 0 && !canAddFormula ? "hidden" : ""}`}>
+                    {index === 0 && canAddFormula ? (
                         <Button
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className="text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700 dark:text-emerald-400 dark:hover:bg-emerald-950/30 dark:hover:text-emerald-300"
+                          className="size-8 text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700 dark:text-emerald-400 dark:hover:bg-emerald-950/30 dark:hover:text-emerald-300"
                           aria-label="Ajouter une formule"
                           title="Ajouter une formule"
                           disabled={!groupEnabled}
@@ -561,7 +569,7 @@ function PersonnesLinesTable({
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                          className="size-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
                           aria-label="Supprimer la formule"
                           title="Supprimer la formule"
                           disabled={!groupEnabled}
@@ -576,8 +584,19 @@ function PersonnesLinesTable({
             })
           )}
         </TableBody>
-      </Table>
+      </table>
     </div>
+  );
+}
+
+function PersonneDraftField({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <TableCell className="min-w-0 whitespace-normal p-0 @min-[65rem]:px-1.5 @min-[65rem]:py-2">
+      <label className="grid min-w-0 gap-1">
+        <span className="text-xs font-medium @min-[65rem]:sr-only">{label}</span>
+        {children}
+      </label>
+    </TableCell>
   );
 }
 

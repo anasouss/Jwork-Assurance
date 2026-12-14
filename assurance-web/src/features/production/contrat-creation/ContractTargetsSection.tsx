@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
-import { ArrowRight, Calculator, Check, ChevronDown, Loader2, Plus, Save, Trash2 } from "lucide-react";
+import { ArrowRight, Calculator, Check, ChevronDown, Loader2, Plus, Save, Search, Trash2 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Combobox } from "@/components/ui/combobox";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { SectionCard } from "../components/SectionCard";
 import { emptyVehicule } from "../components/VehiculeSection";
@@ -40,6 +43,8 @@ export type ContractTarget = {
 };
 
 type Target = ContractTarget;
+
+const VEHICLE_SEARCH_THRESHOLD = 8;
 
 export type ContractPricingMode = "MANUELLE" | "MANUELLE_AVEC_PRIME_NETTE" | "AUTOMATIQUE_GRILLE";
 
@@ -236,6 +241,17 @@ export function ContractTargetsSection({
   const normalizedPricingMode = normalizePricingMode(pricingMode);
   const vehiculeTargets = targets.filter((target) => target.kind === "vehicule");
   const remorqueTargets = targets.filter((target) => target.kind === "remorque");
+  const guaranteesByVehicle = useMemo(() => {
+    const groups = new Map<number, GarantieInput[]>();
+    for (const guarantee of selectedGaranties) {
+      const index = guarantee.vehiculeIndex;
+      if (index == null) continue;
+      const group = groups.get(index);
+      if (group) group.push(guarantee);
+      else groups.set(index, [guarantee]);
+    }
+    return groups;
+  }, [selectedGaranties]);
   const activeVehiculeTarget =
     vehiculeTargets.find((target) => targetKey(target) === activeKey) ?? vehiculeTargets[0];
   const activeRemorqueTarget =
@@ -436,47 +452,34 @@ export function ContractTargetsSection({
           onOpenChange={(open) => onSectionOpenChange?.("flotteTargets", open)}
           action={allowTargetChanges ? vehicleExtraAction : undefined}
         >
-          <div className={cn("grid gap-4", !singleVehicleLayout && "lg:grid-cols-[230px_1fr]")}>
+          <div className={cn("grid min-w-0 items-start gap-4", !singleVehicleLayout && "lg:grid-cols-[230px_minmax(0,1fr)]")}>
             {!singleVehicleLayout ? (
-              <div className="grid content-start gap-3">
-                <div className="grid gap-2">
-                  {vehiculeTargets.map((target) => {
-                    const key = targetKey(target);
-                    const active = key === targetKey(activeVehiculeTarget);
-                    const saved = targetSaved(target, savedKeys, selectedGaranties, vehicules, remorques);
-                    return (
-                      <button
-                        key={key}
-                        type="button"
-                        className={cn(
-                          "flex cursor-pointer items-center justify-between rounded-md border px-3 py-2 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2",
-                          active ? "border-emerald-600 bg-emerald-50 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-100" : "hover:bg-muted/60"
-                        )}
-                        onClick={() => setActiveKey(targetKey(target))}
-                      >
-                        <span className="flex min-w-0 items-center gap-2">
-                          {target.usageCode ? (
-                            <Badge variant="outline" className="h-5 shrink-0 bg-background px-1.5 text-[10px]">
-                              {target.usageCode}
-                            </Badge>
-                          ) : null}
-                          <span className="truncate font-medium">{target.label}</span>
-                        </span>
-                        <TargetStatusBadge saved={saved} count={selectedGaranties.filter((item) => sameTarget(item, target)).length} />
-                      </button>
-                    );
+              <div className="grid min-w-0 content-start gap-3">
+                <VehicleNavigator
+                  entries={vehiculeTargets.map((target) => {
+                    const guarantees = guaranteesByVehicle.get(target.index) ?? [];
+                    return {
+                      key: targetKey(target),
+                      label: target.label,
+                      usage: target.usageCode,
+                      saved: targetSaved(target, savedKeys, guarantees, vehicules, remorques),
+                      guaranteeCount: guarantees.length,
+                    };
                   })}
-                </div>
+                  activeKey={targetKey(activeVehiculeTarget)}
+                  onSelect={setActiveKey}
+                />
                 {allowTargetChanges ? (
-                  <div className="grid gap-2 border-t pt-3">
+                  <div className="flex flex-wrap gap-2 border-t pt-3 lg:grid">
                     <Button type="button" variant="outline" size="sm" onClick={addVehicle}>
                       <Plus className="size-4" />
-                      Véhicule
+                      Ajouter un véhicule
                     </Button>
                     <Button
                       type="button"
                       variant="ghost"
                       size="sm"
+                      className="text-destructive hover:bg-destructive/10 hover:text-destructive"
                       disabled={!activeVehiculeTarget || vehicules.length === 1}
                       onClick={() => removeTarget(activeVehiculeTarget)}
                     >
@@ -489,7 +492,7 @@ export function ContractTargetsSection({
             ) : null}
 
             {activeVehiculeTarget ? (
-              <div className="grid gap-4">
+              <div className="grid min-w-0 content-start gap-4">
               {showInfoSections ? (
                 <TargetSubsection
                   title="Informations véhicule"
@@ -924,6 +927,158 @@ function QuittanceTotalsSummary({
         </div>
       ))}
     </div>
+  );
+}
+
+type VehicleNavigationEntry = {
+  key: string;
+  label: string;
+  usage?: string;
+  saved: boolean;
+  guaranteeCount: number;
+};
+
+function vehicleSearchKey(text: string) {
+  return text.normalize("NFD").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+}
+
+function VehicleNavigator({
+  entries,
+  activeKey,
+  onSelect,
+}: {
+  entries: VehicleNavigationEntry[];
+  activeKey: string;
+  onSelect: (key: string) => void;
+}) {
+  const [search, setSearch] = useState({ activeKey, value: "" });
+  const listRef = useRef<HTMLDivElement>(null);
+  const activeRowRef = useRef<HTMLButtonElement>(null);
+  const showSearch = entries.length > VEHICLE_SEARCH_THRESHOLD;
+  const query = showSearch && search.activeKey === activeKey ? search.value : "";
+  const normalizedQuery = vehicleSearchKey(query);
+  const matchingEntries = normalizedQuery
+    ? entries.filter((entry) => vehicleSearchKey(entry.label).includes(normalizedQuery))
+    : entries;
+  const activeEntry = entries.find((entry) => entry.key === activeKey);
+
+  useEffect(() => {
+    const list = listRef.current;
+    const row = activeRowRef.current;
+    if (!list || !row) return;
+
+    const revealActiveRow = () => {
+      if (!list.clientHeight) return;
+      const bounds = list.getBoundingClientRect();
+      const active = row.getBoundingClientRect();
+      if (active.top < bounds.top) {
+        list.scrollTop += active.top - bounds.top - 2;
+      } else if (active.bottom > bounds.bottom) {
+        list.scrollTop += active.bottom - bounds.bottom + 2;
+      }
+    };
+
+    revealActiveRow();
+    const observer = new ResizeObserver(revealActiveRow);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [activeKey, normalizedQuery, entries.length]);
+
+  const selectVehicle = (key: string) => {
+    setSearch({ activeKey: key, value: "" });
+    onSelect(key);
+  };
+
+  const optionLabel = (entry: VehicleNavigationEntry) =>
+    entry.usage ? `${entry.usage} · ${entry.label}` : entry.label;
+
+  if (entries.length === 0) {
+    return <p className="text-sm text-muted-foreground">Aucun véhicule ajouté.</p>;
+  }
+
+  return (
+    <>
+      <div className="hidden min-w-0 gap-2 lg:grid">
+        {showSearch ? (
+          <div className="relative">
+            <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              type="search"
+              aria-label="Rechercher par immatriculation"
+              placeholder="Immatriculation"
+              className="pl-9"
+              value={query}
+              onChange={(event) => setSearch({ activeKey, value: event.target.value })}
+            />
+          </div>
+        ) : null}
+        <div
+          ref={listRef}
+          role="group"
+          aria-label="Véhicules"
+          className="grid max-h-96 content-start gap-2 overflow-y-auto overscroll-contain p-0.5"
+        >
+          {matchingEntries.length === 0 ? (
+            <p role="status" className="px-2 py-3 text-sm text-muted-foreground">Aucun véhicule trouvé.</p>
+          ) : matchingEntries.map((entry) => {
+            const active = entry.key === activeKey;
+            return (
+              <button
+                key={entry.key}
+                ref={active ? activeRowRef : undefined}
+                type="button"
+                aria-pressed={active}
+                title={entry.label}
+                className={cn(
+                  "flex h-10 w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-md border px-3 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600",
+                  active ? "border-emerald-600 bg-emerald-50 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-100" : "hover:bg-muted/60"
+                )}
+                onClick={() => selectVehicle(entry.key)}
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  {entry.usage ? (
+                    <Badge variant="outline" className="h-5 shrink-0 bg-background px-1.5 text-[10px]">
+                      {entry.usage}
+                    </Badge>
+                  ) : null}
+                  <span className="truncate font-medium">{entry.label}</span>
+                </span>
+                <TargetStatusBadge saved={entry.saved} count={entry.guaranteeCount} />
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <div className="flex min-w-0 items-center gap-2 lg:hidden">
+        <div className="min-w-0 flex-1">
+          {showSearch ? (
+            <Combobox
+              value={activeKey}
+              options={entries.map((entry) => ({
+                value: entry.key,
+                label: optionLabel(entry),
+                keywords: vehicleSearchKey(entry.label),
+              }))}
+              onValueChange={(key) => { if (key) selectVehicle(String(key)); }}
+              placeholder="Choisir un véhicule"
+              searchPlaceholder="Rechercher par immatriculation"
+              emptyText="Aucun véhicule trouvé."
+              className="h-9 [&>svg]:ml-0"
+            />
+          ) : (
+            <Select value={activeKey} onValueChange={selectVehicle}>
+              <SelectTrigger aria-label="Véhicule">
+                <SelectValue placeholder="Choisir un véhicule" />
+              </SelectTrigger>
+              <SelectContent>
+                {entries.map((entry) => <SelectItem key={entry.key} value={entry.key}>{optionLabel(entry)}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          )}
+        </div>
+        {activeEntry ? <TargetStatusBadge saved={activeEntry.saved} count={activeEntry.guaranteeCount} /> : null}
+      </div>
+    </>
   );
 }
 

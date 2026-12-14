@@ -317,8 +317,18 @@ export function TariffGridSection({
           className="inset-y-2 right-2 h-auto w-[min(calc(100%_-_1rem),1180px)] gap-0 overflow-hidden rounded-lg border shadow-xl sm:inset-y-3 sm:right-3 sm:w-[min(calc(100%_-_1.5rem),1180px)] sm:max-w-none"
         >
           <SheetHeader className="shrink-0 border-b pr-12">
-            <SheetTitle>Configurer la grille</SheetTitle>
-            <SheetDescription>{selectedGrille?.libelle ?? "Grille tarifaire"}</SheetDescription>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <SheetTitle>Configurer la grille</SheetTitle>
+              {selectedGrille ? (
+                <Badge variant="outline">{usageOptions.length} usage{usageOptions.length === 1 ? "" : "s"}</Badge>
+              ) : null}
+            </div>
+            <SheetDescription className="[overflow-wrap:anywhere]">
+              {[selectedGrille?.libelle, selectedGrille?.compagnieAssuranceLibelle, selectedGrille?.description]
+                .map((value) => value?.trim())
+                .filter((value) => value && value !== "-")
+                .join(" · ") || "Grille tarifaire"}
+            </SheetDescription>
           </SheetHeader>
           <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-4">
             {selectedGrille ? (
@@ -328,6 +338,7 @@ export function TariffGridSection({
                 usages={usageOptions}
                 categoriesTransport={form.refs.categoriesTransport.data ?? []}
                 allowedUsageIds={allowedUsageIds}
+                showSummary={false}
                 queryScope={`flotte-${form.draftId ?? selectedGrille.id}`}
                 onSaved={() => {
                   setConfiguratorOpen(false);

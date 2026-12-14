@@ -27,6 +27,7 @@ type Props = {
   usages: ReferenceOption[];
   categoriesTransport: ReferenceOption[];
   allowedUsageIds?: string[];
+  showSummary?: boolean;
   queryScope?: string;
   onSaved?: () => void | Promise<void>;
 };
@@ -48,6 +49,7 @@ export function GrilleTarifaireConfigurator({
   garanties,
   usages,
   allowedUsageIds,
+  showSummary = true,
   queryScope = "grille-config",
   onSaved,
 }: Props) {
@@ -262,15 +264,17 @@ export function GrilleTarifaireConfigurator({
 
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
-      <div className="rounded-md border bg-card p-3">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <div className="text-sm font-semibold">{grille.libelle}</div>
-            <div className="text-xs text-muted-foreground">{text(grille.compagnieAssuranceLibelle)} · {text(grille.description)}</div>
+      {showSummary ? (
+        <div className="rounded-md border bg-card p-3">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <div className="text-sm font-semibold">{grille.libelle}</div>
+              <div className="text-xs text-muted-foreground">{text(grille.compagnieAssuranceLibelle)} · {text(grille.description)}</div>
+            </div>
+            <Badge variant="outline">{usageTabs.length} usage{usageTabs.length > 1 ? "s" : ""}</Badge>
           </div>
-          <Badge variant="outline">{usageTabs.length} usage{usageTabs.length > 1 ? "s" : ""}</Badge>
         </div>
-      </div>
+      ) : null}
 
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -281,7 +285,9 @@ export function GrilleTarifaireConfigurator({
                 key={usage.id}
                 type="button"
                 variant={active ? "default" : "outline"}
-                className={active ? "bg-amber-600 text-white hover:bg-amber-700" : ""}
+                className={active
+                  ? "bg-amber-600 text-white hover:bg-amber-700"
+                  : "bg-white hover:bg-slate-50 dark:bg-card dark:hover:bg-muted"}
                 onClick={() => setSelectedUsageId(usage.id)}
               >
                 {usage.code ? `Usage ${usage.code}` : usage.libelle}
@@ -300,7 +306,7 @@ export function GrilleTarifaireConfigurator({
           <TableHeader className="hidden @min-[50rem]:table-header-group">
             <TableRow>
               <TableHead scope="col">Garantie</TableHead>
-              <TableHead scope="col" className="w-32">Mode</TableHead>
+              <TableHead scope="col" className="w-32 text-center">Mode</TableHead>
               <TableHead scope="col" className="w-[11%] whitespace-normal py-2 text-center leading-tight">Taux de<br />valeur</TableHead>
               <TableHead scope="col" className="w-[11%] whitespace-normal py-2 text-center leading-tight">Taux<br />franchise</TableHead>
               <TableHead scope="col" className="w-[12%] whitespace-normal py-2 text-center leading-tight">Franchise<br />minimale</TableHead>
@@ -623,7 +629,7 @@ function ModeCell({
 }) {
   const modes = allowedModes(garantie);
   if (modes.length <= 1) {
-    return <Badge variant="outline">{modeLabel(value)}</Badge>;
+    return <Badge variant="outline" className="justify-self-center">{modeLabel(value)}</Badge>;
   }
   return (
     <Select value={value} disabled={disabled} onValueChange={onChange}>

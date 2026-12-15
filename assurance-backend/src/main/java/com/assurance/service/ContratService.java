@@ -451,15 +451,13 @@ public class ContratService {
         resolveContractBilling(pricing, request, false);
 
         BigDecimal sharedCrm = null;
+        BigDecimal previousSharedCrm = parseDecimal(contrat.getCrmPartageValeur());
         if (pricing.getTypeContrat() == TypeContrat.FLOTTE && Boolean.TRUE.equals(pricing.getCrmPartage())) {
-            try {
-                sharedCrm = new BigDecimal(pricing.getCrmPartageValeur());
-            } catch (IllegalArgumentException | NullPointerException ignored) {
-                // Validation below also handles a missing value.
-            }
+            sharedCrm = parseDecimal(pricing.getCrmPartageValeur());
             if (sharedCrm == null || sharedCrm.signum() <= 0) {
                 throw new BadRequestException("Saisissez un CRM flotte supérieur à zéro.");
             }
+            pricing.setCrmPartageValeur(sharedCrm.stripTrailingZeros().toPlainString());
         }
         List<Vehicule> vehicles = activeVehiculesForView(contrat);
         List<Remorque> trailers = activeRemorquesForView(contrat);
@@ -473,7 +471,7 @@ public class ContratService {
                 || !sameAmount(contrat.getTauxRc(), pricing.getTauxRc())
                 || !Objects.equals(contrat.getReductionSaharienne(), pricing.getReductionSaharienne())
                 || !Objects.equals(contrat.getCrmPartage(), pricing.getCrmPartage())
-                || !Objects.equals(contrat.getCrmPartageValeur(), pricing.getCrmPartageValeur())
+                || !sameAmount(previousSharedCrm, sharedCrm)
                 || contrat.getModeSaisieGaranties() != pricing.getModeSaisieGaranties();
         if (usageChanged && !vehicles.isEmpty()) {
             throw new BadRequestException("Le changement d’usage d’un véhicule enregistré doit être traité avec ses garanties.");
@@ -491,7 +489,7 @@ public class ContratService {
             }
             if (sharedCrm != null) {
                 next.setCrm(pricing.getCrmPartageValeur());
-                recalculate |= !Objects.equals(vehicle.getCrm(), next.getCrm());
+                recalculate |= !sameAmount(parseDecimal(vehicle.getCrm()), sharedCrm);
             }
             nextVehicles.put(vehicle, next);
         }
@@ -638,7 +636,7 @@ public class ContratService {
         addSettingsChange(changes, "Nombre de périodes", before.getPeriodicite(), after.getPeriodicite());
         addSettingsChange(changes, "Fractionnement", before.getFractionnement(), after.getFractionnement());
         addSettingsChange(changes, "CRM partagé", before.getCrmPartage(), after.getCrmPartage());
-        addSettingsChange(changes, "CRM flotte", before.getCrmPartageValeur(), after.getCrmPartageValeur());
+        addSettingsChange(changes, "CRM flotte", displayCrm(before.getCrmPartageValeur()), displayCrm(after.getCrmPartageValeur()));
         addSettingsChange(changes, "Taux RC", before.getTauxRc(), after.getTauxRc());
         addSettingsChange(changes, "Réduction saharienne", before.getReductionSaharienne(), after.getReductionSaharienne());
         addSettingsChange(changes, "Coefficient Sahara", before.getCoefficientSahara(), after.getCoefficientSahara());
@@ -664,6 +662,11 @@ public class ContratService {
             changes.add(new DraftContractSettingsPreview.Modification(
                     label, settingsDisplayValue(before), settingsDisplayValue(after)));
         }
+    }
+
+    private String displayCrm(String value) {
+        BigDecimal parsed = parseDecimal(value);
+        return parsed == null ? value : parsed.stripTrailingZeros().toPlainString().replace('.', ',');
     }
 
     private String settingsDisplayValue(Object value) {

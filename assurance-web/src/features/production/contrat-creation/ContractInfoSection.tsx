@@ -369,6 +369,7 @@ export function ContractInfoSection({
             {form.crmPartage ? (
               <Field label="CRM flotte">
                 <Input
+                  inputMode="decimal"
                   value={form.crmPartageValeur}
                   onChange={(event) => form.setCrmPartageValeur(event.target.value)}
                 />

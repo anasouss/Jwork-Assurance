@@ -5,26 +5,78 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import type { QuittancePreview } from "../types";
-import { moneyAmount, roundMoney } from "../utils/format";
+import { moneyAmount } from "../utils/format";
 import type { ContratCreationFormState } from "./useContratCreationForm";
 
 const comparisonTable = "table-fixed [&_th:first-child]:w-[42%] [&_td]:whitespace-normal [&_td]:[overflow-wrap:anywhere]";
-const proposedCell = "bg-emerald-50/60 font-medium dark:bg-emerald-950/25";
+const amountComparisonTable = cn(comparisonTable, "[&_th:first-child]:w-[32%] sm:[&_th:first-child]:w-[40%]");
 
 function amount(value?: number | null) {
   return value == null ? "–" : moneyAmount(value);
 }
 
+function amountDifference(before?: number | null, after?: number | null) {
+  return before == null || after == null ? null : (Math.round(after * 100) - Math.round(before * 100)) / 100;
+}
+
+function signedAmount(value: number | null) {
+  return value != null && value > 0 ? "+" + amount(value) : amount(value);
+}
+
+function differenceTone(value: number | null) {
+  if (value == null || value === 0) return "text-muted-foreground";
+  return value < 0 ? "text-emerald-800 dark:text-emerald-300" : "text-amber-800 dark:text-amber-300";
+}
+
 function ComparisonHeader({ label, numeric = false }: { label: string; numeric?: boolean }) {
   return (
-    <TableHeader className="bg-muted/50 [&_th]:whitespace-normal [&_th]:text-muted-foreground">
+    <TableHeader className="bg-muted/55 dark:bg-muted/70 [&_th]:whitespace-normal [&_th]:text-foreground">
       <TableRow className="hover:bg-transparent">
         <TableHead scope="col">{label}</TableHead>
         <TableHead scope="col" className={cn(numeric && "text-right")}>Avant</TableHead>
         <TableHead scope="col" className={cn(numeric && "text-right")}>Après</TableHead>
+        {numeric && <TableHead scope="col" className="text-right">Écart</TableHead>}
       </TableRow>
     </TableHeader>
   );
+}
+
+type TargetComparison = {
+  key: string;
+  label: string;
+  type: string;
+  before?: number;
+  after?: number;
+  difference: number | null;
+};
+
+function TargetComparisonTable({ targets }: { targets: TargetComparison[] }) {
+  return (
+    <div className="overflow-hidden rounded-md border">
+      <Table className={amountComparisonTable}>
+        <ComparisonHeader label="Cible" numeric />
+        <TableBody>
+          {targets.map(({ key, label, type, before, after, difference }) => (
+            <TableRow key={key}>
+              <TableCell>
+                <span className="block font-medium">{label}</span>
+                <span className="text-xs text-muted-foreground">{type}</span>
+              </TableCell>
+              <TableCell className="text-right tabular-nums text-muted-foreground">{amount(before)}</TableCell>
+              <TableCell className="text-right font-medium tabular-nums">{amount(after)}</TableCell>
+              <TableCell className={cn("text-right font-medium tabular-nums", differenceTone(difference))}>{signedAmount(difference)}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
+  );
+}
+
+function detailDifference(total: number | undefined, values: (number | undefined)[]) {
+  if (total == null || !values.length || values.some((value) => value == null)) return null;
+  const detailInCents = values.reduce<number>((sum, value) => sum + Math.round((value ?? 0) * 100), 0);
+  return (Math.round(total * 100) - detailInCents) / 100;
 }
 
 export function ContractSettingsReviewDialog({
@@ -35,12 +87,26 @@ export function ContractSettingsReviewDialog({
   const { preview, loading, saving, error } = review;
   const before = preview?.avant;
   const after = preview?.apres;
-  const difference = before?.primeTotale != null && after?.primeTotale != null
-    ? roundMoney(after.primeTotale - before.primeTotale) : null;
-  const targets = preview ? [
+  const difference = amountDifference(before?.primeTotale, after?.primeTotale);
+  const targets: TargetComparison[] = (preview ? [
     ...preview.vehicules.map((label, index) => ({ label, index, kind: "vehiculeIndex" as const })),
     ...preview.remorques.map((label, index) => ({ label, index, kind: "remorqueIndex" as const })),
-  ] : [];
+  ] : []).map(({ label, index, kind }) => {
+    const total = (quittance?: QuittancePreview | null) => quittance?.targetSummaries?.find(
+      (item) => item[kind] === index
+    )?.primeTotale;
+    const previous = total(before);
+    const proposed = total(after);
+    return {
+      key: `${kind}-${index}`, label, type: kind === "vehiculeIndex" ? "Véhicule" : "Remorque",
+      before: previous, after: proposed, difference: amountDifference(previous, proposed),
+    };
+  });
+  const changedTargets = targets.filter((target) => target.difference !== 0);
+  const unchangedTargets = targets.filter((target) => target.difference === 0);
+  const detailBefore = detailDifference(before?.primeTotale, targets.map((target) => target.before));
+  const detailAfter = detailDifference(after?.primeTotale, targets.map((target) => target.after));
+  const hasDetailDifference = Boolean(detailBefore || detailAfter);
   const notes = [
     preview?.primesManuelles && "Les primes saisies manuellement sont conservées.",
     preview?.assistanceInchangee && "Les dates et les primes d’assistance restent inchangées.",
@@ -80,20 +146,16 @@ export function ContractSettingsReviewDialog({
                   <h3 id="contract-settings-premium" className="mb-2 text-sm font-semibold">Impact sur la quittance d’assurance (DH)</h3>
                   <dl className="grid grid-cols-1 divide-y overflow-hidden rounded-md border bg-muted/25 text-sm sm:grid-cols-3 sm:divide-x sm:divide-y-0">
                     <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-3 py-2.5 sm:block sm:px-4 sm:py-3">
-                      <dt className="text-muted-foreground">Total actuel TTC</dt>
+                      <dt className="text-muted-foreground">Avant TTC</dt>
                       <dd className="text-lg font-semibold tabular-nums sm:mt-1">{amount(before?.primeTotale)}</dd>
                     </div>
                     <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 bg-emerald-50/60 px-3 py-2.5 sm:block sm:px-4 sm:py-3 dark:bg-emerald-950/25">
-                      <dt className="text-emerald-800 dark:text-emerald-300">Nouveau total TTC</dt>
+                      <dt className="text-emerald-800 dark:text-emerald-300">Après TTC</dt>
                       <dd className="text-lg font-semibold tabular-nums text-emerald-900 sm:mt-1 dark:text-emerald-200">{amount(after?.primeTotale)}</dd>
                     </div>
                     <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-3 py-2.5 sm:block sm:px-4 sm:py-3">
                       <dt className="text-muted-foreground">Écart TTC</dt>
-                      <dd className={cn("text-lg font-semibold tabular-nums sm:mt-1",
-                        difference != null && difference < 0 && "text-emerald-800 dark:text-emerald-300",
-                        difference != null && difference > 0 && "text-amber-800 dark:text-amber-300")}>
-                        {difference != null && difference > 0 ? "+" : ""}{amount(difference)}
-                      </dd>
+                      <dd className={cn("text-lg font-semibold tabular-nums sm:mt-1", differenceTone(difference))}>{signedAmount(difference)}</dd>
                     </div>
                   </dl>
                   <div className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 px-1 text-sm">
@@ -115,7 +177,7 @@ export function ContractSettingsReviewDialog({
                           <TableRow key={champ}>
                             <TableCell className="font-medium">{champ}</TableCell>
                             <TableCell className="text-muted-foreground">{avant ?? "–"}</TableCell>
-                            <TableCell className={proposedCell}>{apres ?? "–"}</TableCell>
+                            <TableCell className="font-medium">{apres ?? "–"}</TableCell>
                           </TableRow>
                         ))}
                       </TableBody>
@@ -124,34 +186,27 @@ export function ContractSettingsReviewDialog({
                 </section>
               )}
               {targets.length > 0 && (
-                <details className="group rounded-md border">
-                  <summary className="flex cursor-pointer list-none items-center gap-2 rounded-md px-3 py-2.5 text-sm font-medium hover:bg-muted/40 focus-visible:outline focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
-                    <ChevronRight className="size-4 shrink-0 text-muted-foreground group-open:rotate-90" aria-hidden="true" />
-                    <span>Détail par véhicule et remorque ({targets.length})</span>
-                  </summary>
-                  <div className="border-t">
-                    <Table className={comparisonTable}>
-                      <ComparisonHeader label="Total TTC (DH)" numeric />
-                      <TableBody>
-                        {targets.map(({ label, index, kind }) => {
-                          const total = (quittance?: QuittancePreview | null) => quittance?.targetSummaries?.find(
-                            (item) => item[kind] === index
-                          )?.primeTotale;
-                          return (
-                            <TableRow key={`${kind}-${index}`}>
-                              <TableCell>
-                                <span className="block font-medium">{label}</span>
-                                <span className="text-xs text-muted-foreground">{kind === "vehiculeIndex" ? "Véhicule" : "Remorque"}</span>
-                              </TableCell>
-                              <TableCell className="text-right tabular-nums text-muted-foreground">{amount(total(before))}</TableCell>
-                              <TableCell className={cn(proposedCell, "text-right tabular-nums")}>{amount(total(after))}</TableCell>
-                            </TableRow>
-                          );
-                        })}
-                      </TableBody>
-                    </Table>
+                <section aria-labelledby="contract-settings-targets" className="space-y-2">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                    <h3 id="contract-settings-targets" className="text-sm font-semibold">Détail par véhicule et remorque ({targets.length})</h3>
+                    <span className="text-xs text-muted-foreground">Montants TTC en DH</span>
                   </div>
-                </details>
+                  <TargetComparisonTable targets={changedTargets.length ? changedTargets : targets} />
+                  {changedTargets.length > 0 && unchangedTargets.length > 0 && (
+                    <details className="group">
+                      <summary className="flex cursor-pointer list-none items-center gap-2 rounded-md py-2 text-sm font-medium focus-visible:outline focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+                        <ChevronRight className="size-4 shrink-0 text-muted-foreground group-open:rotate-90" aria-hidden="true" />
+                        Total TTC inchangé ({unchangedTargets.length})
+                      </summary>
+                      <TargetComparisonTable targets={unchangedTargets} />
+                    </details>
+                  )}
+                  {hasDetailDifference && (
+                    <p className="text-xs text-muted-foreground">
+                      Écart entre la quittance et la somme du détail (DH) : avant {signedAmount(detailBefore)}, après {signedAmount(detailAfter)}.
+                    </p>
+                  )}
+                </section>
               )}
               {notes.length > 0 && (
                 <div className="flex items-start gap-2 rounded-md bg-muted/40 px-3 py-2.5 text-sm text-muted-foreground">

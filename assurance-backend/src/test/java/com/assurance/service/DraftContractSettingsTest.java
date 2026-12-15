@@ -6,7 +6,9 @@ import com.assurance.entity.Agence;
 import com.assurance.entity.BrancheAssurance;
 import com.assurance.entity.CompagnieAssurance;
 import com.assurance.entity.Contrat;
+import com.assurance.entity.GrilleTarifaire;
 import com.assurance.entity.Vehicule;
+import com.assurance.enums.ModeSaisieGarantieContrat;
 import com.assurance.enums.StatutContrat;
 import com.assurance.enums.TypeContrat;
 import com.assurance.exception.BadRequestException;
@@ -14,6 +16,7 @@ import com.assurance.repository.AssistanceContratRepository;
 import com.assurance.repository.CompagnieAssuranceRepository;
 import com.assurance.repository.ContratGarantieRepository;
 import com.assurance.repository.ContratRepository;
+import com.assurance.repository.GrilleTarifaireRepository;
 import com.assurance.repository.RemorqueRepository;
 import com.assurance.repository.VehiculeRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -21,6 +24,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -40,6 +45,7 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class DraftContractSettingsTest {
     @Mock private ContratRepository contracts;
+    @Mock private GrilleTarifaireRepository grids;
     @Mock private CompagnieAssuranceRepository companies;
     @Mock private VehiculeRepository vehicles;
     @Mock private RemorqueRepository trailers;
@@ -113,5 +119,30 @@ class DraftContractSettingsTest {
                 .isInstanceOf(BadRequestException.class).hasMessageContaining("prévisualisation");
         assertThat(vehicle.getDateEffet()).isEqualTo(originalStart);
         verifyNoInteractions(activityRecorder);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0,9", "0.9", " 0,900 "})
+    void acceptsBothSeparatorsAndDisplaysTheSameFleetCrm(String input) {
+        var grid = GrilleTarifaire.builder().compagnieAssurance(draft.getCompagnieAssurance()).actif(true).build();
+        grid.setId(8L);
+        draft.setTypeContrat(TypeContrat.FLOTTE);
+        draft.setGrilleTarifaire(grid);
+        draft.setModeSaisieGaranties(ModeSaisieGarantieContrat.AUTOMATIQUE_GRILLE);
+        draft.setCrmPartage(true);
+        draft.setCrmPartageValeur("1.0");
+        request.setTypeContrat(TypeContrat.FLOTTE);
+        request.setGrilleTarifaireId(8L);
+        request.setCrmPartage(true);
+        request.setCrmPartageValeur(input);
+        when(contracts.findByAgenceIdAndId(1L, 10L)).thenReturn(Optional.of(draft));
+        when(grids.findAccessibleById(1L, 8L)).thenReturn(Optional.of(grid));
+
+        assertThat(service.previewDraftSettings(1L, 10L, request).modifications())
+                .filteredOn(change -> "CRM flotte".equals(change.champ()))
+                .singleElement().satisfies(change -> {
+                    assertThat(change.avant()).isEqualTo("1");
+                    assertThat(change.apres()).isEqualTo("0,9");
+                });
     }
 }

@@ -108,15 +108,18 @@ public class TarifUsageAjustementService {
     }
 
     @Transactional(readOnly = true)
-    public PagedResponse<AjustementTarifUsageResponse> history(int page, int size) {
-        Page<AjustementTarifUsage> result = ajustementRepository.findAllByOrderByCreatedAtDescIdDesc(
-                PageRequest.of(Math.max(0, page), Math.min(100, Math.max(1, size)))
-        );
+    public PagedResponse<AjustementTarifUsageResponse> history(int page, int size, Long tarifId, Long compagnieId) {
+        PageRequest pageable = PageRequest.of(Math.max(0, page), Math.min(100, Math.max(1, size)));
+        Page<AjustementTarifUsage> result = tarifId == null && compagnieId == null
+                ? ajustementRepository.findAllByOrderByCreatedAtDescIdDesc(pageable)
+                : ajustementRepository.findHistory(tarifId, compagnieId, pageable);
         Map<Long, String> users = userNames(result.getContent());
         List<AjustementTarifUsageResponse> items = result.getContent().stream()
                 .map(batch -> toResponse(
                         batch,
-                        ligneRepository.findByAjustementIdOrderByTarifUsageIdAsc(batch.getId()),
+                        tarifId == null
+                                ? ligneRepository.findByAjustementIdOrderByTarifUsageIdAsc(batch.getId())
+                                : ligneRepository.findByAjustementIdAndTarifUsageId(batch.getId(), tarifId),
                         users.get(batch.getCreatedByUserId())
                 ))
                 .toList();

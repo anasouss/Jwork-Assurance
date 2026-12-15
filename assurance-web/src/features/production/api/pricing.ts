@@ -1,4 +1,4 @@
-import { apiFetch } from "@/lib/api/base";
+import { apiFetch, buildQueryString } from "@/lib/api/base";
 import type {
   ApiResponse,
   BulkUpdateTarifUsageRequest,
@@ -42,10 +42,10 @@ export const pricingApi = {
       ),
     );
   },
-  async usageRateAdjustmentHistory(page = 0, size = 20) {
+  async usageRateAdjustmentHistory(page = 0, size = 20, filters?: { tarifId?: string; compagnieAssuranceId?: string }) {
     return unwrap(
       await apiFetch<ApiResponse<TarifUsageAdjustmentPage>>(
-        `/api/v1/referentiel/tarifs-usage/ajustements?page=${page}&size=${size}`,
+        `/api/v1/referentiel/tarifs-usage/ajustements${buildQueryString({ page, size, ...filters })}`,
       ),
     );
   },

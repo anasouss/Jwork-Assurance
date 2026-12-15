@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.boot.test.autoconfigure.orm.jpa.TestEntityManager;
+import org.springframework.data.domain.PageRequest;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -25,6 +26,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 class TarifUsageAdjustmentScopeTest {
     @Autowired
     private LigneAjustementTarifUsageRepository repository;
+
+    @Autowired
+    private AjustementTarifUsageRepository historyRepository;
 
     @Autowired
     private TestEntityManager em;
@@ -52,6 +56,31 @@ class TarifUsageAdjustmentScopeTest {
                 .extracting(line -> line.getAjustement().getId()).containsExactly(sharedBatch);
         assertThat(repository.findApplicable(ids, end))
                 .extracting(line -> line.getAjustement().getId()).containsExactly(sharedBatch);
+    }
+
+    @Test
+    void historyFiltersBeforePaginationAndIncludesScheduledAndCommonOperations() {
+        var first = em.persist(CompagnieAssurance.builder().code("HIST-A").nom("Compagnie A").build());
+        var second = em.persist(CompagnieAssurance.builder().code("HIST-B").nom("Compagnie B").build());
+        var usage = em.persist(Usage.builder().code("HIST-U").libelle("Usage").build());
+        var tarif = em.persist(TarifUsage.builder().usage(usage).primeNette(BigDecimal.TEN).build());
+        var otherTarif = em.persist(TarifUsage.builder().usage(usage).primeNette(BigDecimal.ONE).build());
+        var common = adjustment(tarif, null, LocalDate.of(2025, 1, 1), LocalDate.of(2025, 12, 31));
+        var scheduled = adjustment(tarif, first, LocalDate.of(2030, 1, 1), null);
+        adjustment(tarif, second, LocalDate.of(2030, 1, 1), null);
+        adjustment(otherTarif, first, LocalDate.of(2030, 1, 1), null);
+        em.persist(LigneAjustementTarifUsage.builder()
+                .ajustement(em.find(AjustementTarifUsage.class, scheduled)).tarifUsage(otherTarif).build());
+        em.flush();
+        em.clear();
+
+        var firstPage = historyRepository.findHistory(tarif.getId(), first.getId(), PageRequest.of(0, 1));
+        assertThat(firstPage.getTotalElements()).isEqualTo(2);
+        assertThat(firstPage.getContent()).extracting(AjustementTarifUsage::getId).containsExactly(scheduled);
+        assertThat(historyRepository.findHistory(tarif.getId(), first.getId(), PageRequest.of(1, 1)).getContent())
+                .extracting(AjustementTarifUsage::getId).containsExactly(common);
+        assertThat(repository.findByAjustementIdAndTarifUsageId(scheduled, tarif.getId()))
+                .extracting(line -> line.getTarifUsage().getId()).containsExactly(tarif.getId());
     }
 
     private Long adjustment(TarifUsage tarif, CompagnieAssurance company, LocalDate start, LocalDate end) {

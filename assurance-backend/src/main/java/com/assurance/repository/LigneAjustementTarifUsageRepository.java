@@ -24,6 +24,15 @@ public interface LigneAjustementTarifUsageRepository extends JpaRepository<Ligne
     })
     List<LigneAjustementTarifUsage> findByAjustementIdOrderByTarifUsageIdAsc(Long ajustementId);
 
+    @EntityGraph(attributePaths = {
+            "tarifUsage",
+            "tarifUsage.usage",
+            "tarifUsage.categorieTransport",
+            "tarifUsage.carburants",
+            "tarifUsage.sousClasse"
+    })
+    List<LigneAjustementTarifUsage> findByAjustementIdAndTarifUsageId(Long ajustementId, Long tarifUsageId);
+
     @Query("""
             select ligne
             from LigneAjustementTarifUsage ligne

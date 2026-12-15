@@ -1059,9 +1059,11 @@ public class ReferentielController {
     @Transactional(readOnly = true)
     public ResponseEntity<ApiResponse<PagedResponse<AjustementTarifUsageResponse>>> tarifUsageAdjustmentHistory(
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) Long tarifId,
+            @RequestParam(required = false) Long compagnieAssuranceId
     ) {
-        return ResponseEntity.ok(ApiResponse.success(tarifUsageAjustementService.history(page, size)));
+        return ResponseEntity.ok(ApiResponse.success(tarifUsageAjustementService.history(page, size, tarifId, compagnieAssuranceId)));
     }
 
     @GetMapping("/conventions")

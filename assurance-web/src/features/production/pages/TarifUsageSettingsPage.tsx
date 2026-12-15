@@ -33,6 +33,7 @@ type TarifRow = UpsertTarifUsageCompagnie & { id: string; scope: "all" | "compan
 type TarifForm = Omit<UpsertTarifUsageRequest, "primeNette" | "primeParPlace" | "tarifsCompagnies"> & { rates: TarifRow[] };
 type TarifSave = { id?: string; value: UpsertTarifUsageRequest };
 type TariffOperationTarget = { tarifIds: string[]; usageIds?: string[] };
+type TariffHistoryScope = { tarifId: string; label: string; compagnieAssuranceId?: string };
 
 function hasTariffOperationTarget(target: TariffOperationTarget): boolean {
   return target.tarifIds.length > 0 || target.usageIds !== undefined;
@@ -41,13 +42,11 @@ function hasTariffOperationTarget(target: TariffOperationTarget): boolean {
 export default function TarifUsageSettingsPage() {
   const queryClient = useQueryClient();
   const [filterCompanyId, setFilterCompanyId] = useState("");
-  const [referenceDate, setReferenceDate] = useState(() => toDateOnly(new Date())!);
   const [expandedTarifId, setExpandedTarifId] = useState<string>();
   const tarifs = useQuery({
-    queryKey: ["referentiel", "tarifs-usage", "catalogue", filterCompanyId, referenceDate],
+    queryKey: ["referentiel", "tarifs-usage", "catalogue", filterCompanyId],
     queryFn: () => referenceApi.list("tarifs-usage", {
       compagnieAssuranceId: filterCompanyId || undefined,
-      dateReference: referenceDate || undefined,
     }),
   });
   const compagnies = useReference("compagnies-assurance");
@@ -65,6 +64,7 @@ export default function TarifUsageSettingsPage() {
   const [operationTarget, setOperationTarget] = useState<TariffOperationTarget>({ tarifIds: [] });
   const [operationConfirmation, setOperationConfirmation] = useState<BulkUpdateTarifUsageRequest>();
   const [historyDialogOpen, setHistoryDialogOpen] = useState(false);
+  const [historyScope, setHistoryScope] = useState<TariffHistoryScope>();
   const [trailerRatesDialogOpen, setTrailerRatesDialogOpen] = useState(false);
   const [trailerRates, setTrailerRates] = useState<Record<string, number>>({});
   const [historyPage, setHistoryPage] = useState(0);
@@ -92,10 +92,22 @@ export default function TarifUsageSettingsPage() {
     [filterUsageId, tarifs.data]
   );
   const history = useQuery({
-    queryKey: ["referentiel", "tarifs-usage", "ajustements", historyPage],
-    queryFn: () => pricingApi.usageRateAdjustmentHistory(historyPage),
+    queryKey: ["referentiel", "tarifs-usage", "ajustements", historyScope?.tarifId, historyScope?.compagnieAssuranceId, historyPage],
+    queryFn: () => pricingApi.usageRateAdjustmentHistory(historyPage, 20, historyScope),
     enabled: historyDialogOpen,
   });
+  const openHistory = (tarif?: ReferenceOption) => {
+    const company = compagnies.data?.find((option) => option.id === filterCompanyId);
+    setHistoryScope(tarif ? {
+      tarifId: tarif.id,
+      compagnieAssuranceId: filterCompanyId || undefined,
+      label: [tarif.usageLibelle ?? tarif.usageCode, tarif.carburantLibelle ?? tarif.carburant, company?.libelle]
+        .filter(Boolean).join(" · "),
+    } : undefined);
+    setExpandedHistoryId(undefined);
+    setHistoryPage(0);
+    setHistoryDialogOpen(true);
+  };
   const allFilteredSelected = filteredTarifs.length > 0
     && filteredTarifs.every((tarif) => selectedIds.includes(tarif.id));
   const someFilteredSelected = filteredTarifs.some((tarif) => selectedIds.includes(tarif.id));
@@ -213,7 +225,7 @@ export default function TarifUsageSettingsPage() {
       </div>
 
       <div className="flex flex-col gap-3 rounded-lg border bg-card p-4 md:flex-row md:items-center md:justify-between">
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Usage">
           <Select value={filterUsageId || "all"} onValueChange={(value) => setFilterUsageId(value === "all" ? "" : value)}>
             <SelectTrigger>
@@ -236,13 +248,12 @@ export default function TarifUsageSettingsPage() {
             </SelectContent>
           </Select>
         </Field>
-        <DateField label="Tarif au" value={referenceDate} onChange={setReferenceDate} />
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => { setHistoryPage(0); setHistoryDialogOpen(true); }}>
+          <PermissionButton permission="tarif-usage:view" variant="outline" onClick={() => openHistory()}>
             <History className="size-4" />
             Historique
-          </Button>
+          </PermissionButton>
           <PermissionButton permission="tarif-usage:create" variant="outline" onClick={() => {
             setEditing(null);
             setPayload(emptyTarifUsage());
@@ -596,6 +607,9 @@ export default function TarifUsageSettingsPage() {
         onOpenChange={setHistoryDialogOpen}
         rows={history.data?.items ?? []}
         loading={history.isLoading}
+        failed={history.isError}
+        onRetry={() => void history.refetch()}
+        scope={historyScope}
         page={history.data?.page.number ?? historyPage}
         totalPages={history.data?.page.totalPages ?? 0}
         totalElements={history.data?.page.totalElements ?? 0}
@@ -692,6 +706,11 @@ export default function TarifUsageSettingsPage() {
                       <TableRowActions
                         label={`Actions tarif ${text(tarif.usageCode)}`}
                         actions={[
+                          { permission: "tarif-usage:view",
+                            label: "Voir l’historique",
+                            icon: History,
+                            onSelect: () => openHistory(tarif),
+                          },
                           { permission: "tarif-usage:update",
                             label: "Modifier",
                             icon: Edit,
@@ -843,6 +862,9 @@ function HistoryDialog({
   onOpenChange,
   rows,
   loading,
+  failed,
+  onRetry,
+  scope,
   page,
   totalPages,
   totalElements,
@@ -854,6 +876,9 @@ function HistoryDialog({
   onOpenChange: (open: boolean) => void;
   rows: TarifUsageAdjustment[];
   loading: boolean;
+  failed: boolean;
+  onRetry: () => void;
+  scope?: TariffHistoryScope;
   page: number;
   totalPages: number;
   totalElements: number;
@@ -865,8 +890,8 @@ function HistoryDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-6xl">
         <DialogHeader>
-          <DialogTitle>Historique des tarifs</DialogTitle>
-          <DialogDescription>Chaque opération conserve le tarif initial et le tarif appliqué pour sa période.</DialogDescription>
+          <DialogTitle>{scope ? "Historique du tarif" : "Historique des tarifs"}</DialogTitle>
+          <DialogDescription>{scope?.label || "Chaque opération conserve le tarif initial et le tarif appliqué pour sa période."}</DialogDescription>
         </DialogHeader>
         <div className="overflow-x-auto rounded-md border">
           <Table className="min-w-[900px]">
@@ -884,6 +909,11 @@ function HistoryDialog({
             <TableBody>
               {loading ? (
                 <TableRow><TableCell colSpan={7} className="h-28 text-center text-muted-foreground">Chargement...</TableCell></TableRow>
+              ) : failed ? (
+                <TableRow><TableCell colSpan={7} className="h-28 text-center text-muted-foreground">
+                  Impossible de charger l’historique.
+                  <Button type="button" className="ml-2" size="sm" variant="outline" onClick={onRetry}>Réessayer</Button>
+                </TableCell></TableRow>
               ) : rows.length === 0 ? (
                 <TableRow><TableCell colSpan={7} className="h-28 text-center text-muted-foreground">Aucun ajustement enregistré.</TableCell></TableRow>
               ) : rows.map((row) => (

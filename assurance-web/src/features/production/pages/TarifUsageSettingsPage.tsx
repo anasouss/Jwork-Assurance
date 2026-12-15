@@ -913,14 +913,20 @@ function HistoryDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-6xl">
-        <DialogHeader>
+      <DialogContent className="max-h-[calc(100dvh-1rem)] max-w-[calc(100%-1rem)] grid-rows-[auto_minmax(0,1fr)_auto] gap-3 overflow-hidden p-3 sm:max-h-[calc(100dvh-2rem)] sm:max-w-[min(72rem,calc(100%_-_2rem))] sm:gap-4 sm:p-6">
+        <DialogHeader className="min-w-0 pr-8 text-left">
           <DialogTitle>{scope ? "Historique du tarif" : "Historique des tarifs"}</DialogTitle>
           <DialogDescription>{scope?.label || "Chaque opération conserve le tarif initial et le tarif appliqué pour sa période."}</DialogDescription>
         </DialogHeader>
-        <div className="overflow-x-auto rounded-md border">
+        <div
+          key={page}
+          role="region"
+          aria-label="Tableau des ajustements tarifaires"
+          tabIndex={0}
+          className="min-h-0 min-w-0 overflow-auto overscroll-contain rounded-md border focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&>[data-slot=table-container]]:overflow-visible"
+        >
           <Table className="min-w-[900px]">
-            <TableHeader className="bg-emerald-700 [&_th]:text-white">
+            <TableHeader className="sticky top-0 z-10 bg-emerald-700 [&_th]:text-white">
               <TableRow className="hover:bg-emerald-700">
                 <TableHead className="w-10" />
                 <TableHead>Opération</TableHead>

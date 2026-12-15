@@ -2,7 +2,7 @@ import { AlertCircle, ChevronRight, Info, LoaderCircle, RefreshCw, Save } from "
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import type { QuittancePreview } from "../types";
 import { moneyAmount } from "../utils/format";
@@ -25,12 +25,12 @@ function signedAmount(value: number | null) {
 
 function differenceTone(value: number | null) {
   if (value == null || value === 0) return "text-muted-foreground";
-  return value < 0 ? "text-emerald-800 dark:text-emerald-300" : "text-amber-800 dark:text-amber-300";
+  return value < 0 ? "text-red-700 dark:text-red-300" : "text-foreground";
 }
 
 function ComparisonHeader({ label, numeric = false }: { label: string; numeric?: boolean }) {
   return (
-    <TableHeader className="bg-muted/55 dark:bg-muted/70 [&_th]:whitespace-normal [&_th]:text-foreground">
+    <TableHeader className="bg-emerald-100/70 dark:bg-emerald-950/60 [&_th]:whitespace-normal [&_th]:font-semibold [&_th]:text-foreground">
       <TableRow className="hover:bg-transparent">
         <TableHead scope="col">{label}</TableHead>
         <TableHead scope="col" className={cn(numeric && "text-right")}>Avant</TableHead>
@@ -50,7 +50,13 @@ type TargetComparison = {
   difference: number | null;
 };
 
-function TargetComparisonTable({ targets }: { targets: TargetComparison[] }) {
+function TargetComparisonTable({
+  targets,
+  reconciliation,
+}: {
+  targets: TargetComparison[];
+  reconciliation?: { before: number | null; after: number | null };
+}) {
   return (
     <div className="overflow-hidden rounded-md border">
       <Table className={amountComparisonTable}>
@@ -68,6 +74,16 @@ function TargetComparisonTable({ targets }: { targets: TargetComparison[] }) {
             </TableRow>
           ))}
         </TableBody>
+        {reconciliation && (
+          <TableFooter className="bg-muted/45 text-xs text-muted-foreground">
+            <TableRow className="hover:bg-transparent">
+              <th scope="row" className="p-2 text-left font-medium">Écart avec la quittance</th>
+              <TableCell className="text-right tabular-nums">{signedAmount(reconciliation.before)}</TableCell>
+              <TableCell className="text-right tabular-nums">{signedAmount(reconciliation.after)}</TableCell>
+              <TableCell />
+            </TableRow>
+          </TableFooter>
+        )}
       </Table>
     </div>
   );
@@ -107,6 +123,8 @@ export function ContractSettingsReviewDialog({
   const detailBefore = detailDifference(before?.primeTotale, targets.map((target) => target.before));
   const detailAfter = detailDifference(after?.primeTotale, targets.map((target) => target.after));
   const hasDetailDifference = Boolean(detailBefore || detailAfter);
+  const targetHeading = !preview?.remorques.length ? "Détail par véhicule"
+    : !preview.vehicules.length ? "Détail par remorque" : "Détail par véhicule et remorque";
   const notes = [
     preview?.primesManuelles && "Les primes saisies manuellement sont conservées.",
     preview?.assistanceInchangee && "Les dates et les primes d’assistance restent inchangées.",
@@ -188,10 +206,13 @@ export function ContractSettingsReviewDialog({
               {targets.length > 0 && (
                 <section aria-labelledby="contract-settings-targets" className="space-y-2">
                   <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                    <h3 id="contract-settings-targets" className="text-sm font-semibold">Détail par véhicule et remorque ({targets.length})</h3>
+                    <h3 id="contract-settings-targets" className="text-sm font-semibold">{targetHeading} ({targets.length})</h3>
                     <span className="text-xs text-muted-foreground">Montants TTC en DH</span>
                   </div>
-                  <TargetComparisonTable targets={changedTargets.length ? changedTargets : targets} />
+                  <TargetComparisonTable
+                    targets={changedTargets.length ? changedTargets : targets}
+                    reconciliation={hasDetailDifference ? { before: detailBefore, after: detailAfter } : undefined}
+                  />
                   {changedTargets.length > 0 && unchangedTargets.length > 0 && (
                     <details className="group">
                       <summary className="flex cursor-pointer list-none items-center gap-2 rounded-md py-2 text-sm font-medium focus-visible:outline focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
@@ -200,11 +221,6 @@ export function ContractSettingsReviewDialog({
                       </summary>
                       <TargetComparisonTable targets={unchangedTargets} />
                     </details>
-                  )}
-                  {hasDetailDifference && (
-                    <p className="text-xs text-muted-foreground">
-                      Écart entre la quittance et la somme du détail (DH) : avant {signedAmount(detailBefore)}, après {signedAmount(detailAfter)}.
-                    </p>
                   )}
                 </section>
               )}

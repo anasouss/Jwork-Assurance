@@ -1490,6 +1490,7 @@ export type TarifUsageAdjustment = {
   valeur?: number | null;
   dateDebut: string;
   dateFin?: string | null;
+  statutApplication?: "EN_VIGUEUR" | "PROGRAMME" | null;
   motif: string;
   createdByUserId?: string | null;
   createdByName?: string | null;

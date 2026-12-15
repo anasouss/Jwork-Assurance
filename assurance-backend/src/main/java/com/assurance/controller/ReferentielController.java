@@ -2434,7 +2434,7 @@ public class ReferentielController {
     }
 
     private Map<String, Object> toTarifUsageResponse(TarifUsage tarif) {
-        return toTarifUsageResponse(tarif, new TarifUsageAjustementService.ResolvedPremium(tarif.getPrimeNette(), null), null);
+        return toTarifUsageResponse(tarif, new TarifUsageAjustementService.ResolvedPremium(tarif.getPrimeNette(), null, null), null);
     }
 
     private Map<String, Object> toTarifUsageResponse(

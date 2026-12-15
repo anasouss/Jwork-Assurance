@@ -3,6 +3,8 @@ package com.assurance.service;
 import com.assurance.activity.BusinessActivityRecorder;
 import com.assurance.activity.ActivityCommand;
 import com.assurance.dto.request.BulkUpdateTarifUsageRequest;
+import com.assurance.dto.response.AjustementTarifUsageResponse;
+import com.assurance.dto.response.AjustementTarifUsageResponse.StatutApplication;
 import com.assurance.entity.AjustementTarifUsage;
 import com.assurance.entity.CompagnieAssurance;
 import com.assurance.entity.LigneAjustementTarifUsage;
@@ -22,10 +24,13 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -127,6 +132,27 @@ class TarifUsageAjustementServiceTest {
     }
 
     @Test
+    void historyMarksOnlyTheEffectiveOperationAndFutureEntries() {
+        LocalDate today = LocalDate.now();
+        TarifUsage tarif = tariff("100");
+        var company = company(7L);
+        var scheduled = historyReset(31L, company, today.plusDays(2));
+        var effective = historyReset(30L, company, today.minusDays(1));
+        var replaced = historyReset(29L, null, today.minusDays(2));
+        var page = new PageImpl<>(List.of(scheduled, effective, replaced));
+        when(ajustementRepository.findHistory(1L, 7L, PageRequest.of(0, 20))).thenReturn(page);
+        when(tarifUsageRepository.findById(1L)).thenReturn(Optional.of(tarif));
+        when(ligneRepository.findApplicableForCompany(Set.of(1L), today, 7L)).thenReturn(List.of(
+                LigneAjustementTarifUsage.builder().tarifUsage(tarif).ajustement(effective).build(),
+                LigneAjustementTarifUsage.builder().tarifUsage(tarif).ajustement(replaced).build()
+        ));
+
+        assertThat(service.history(0, 20, 1L, 7L).getItems())
+                .extracting(AjustementTarifUsageResponse::getStatutApplication)
+                .containsExactly(StatutApplication.PROGRAMME, StatutApplication.EN_VIGUEUR, null);
+    }
+
+    @Test
     void resolvedPremiumReportsTheRuleAppliedToTheSelectedCompanyAndDate() {
         TarifUsage tarif = tariff("100");
         LocalDate date = LocalDate.of(2027, 1, 15);
@@ -184,6 +210,13 @@ class TarifUsageAjustementServiceTest {
         assertThat(service.apply(request).getNombreTarifs()).isEqualTo(1);
         assertThat(lines.getAllValues().get(0).get(0).getPrimeNetteAppliquee()).isEqualByComparingTo("140");
         assertThat(lines.getAllValues().get(1).get(0).getPrimeNetteAppliquee()).isEqualByComparingTo("115");
+    }
+
+    private AjustementTarifUsage historyReset(Long id, CompagnieAssurance company, LocalDate start) {
+        var batch = AjustementTarifUsage.builder().compagnie(company)
+                .typeOperation(TypeOperationTarifUsage.REINITIALISATION).dateDebut(start).build();
+        batch.setId(id);
+        return batch;
     }
 
     private CompagnieAssurance company(Long id) {

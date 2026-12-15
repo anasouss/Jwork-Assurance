@@ -4,6 +4,7 @@ import com.assurance.activity.BusinessActivityRecorder;
 import com.assurance.activity.TariffAdjustmentActivity;
 import com.assurance.dto.request.BulkUpdateTarifUsageRequest;
 import com.assurance.dto.response.AjustementTarifUsageResponse;
+import com.assurance.dto.response.AjustementTarifUsageResponse.StatutApplication;
 import com.assurance.dto.response.PageMetadata;
 import com.assurance.dto.response.PagedResponse;
 import com.assurance.entity.AjustementTarifUsage;
@@ -104,7 +105,7 @@ public class TarifUsageAjustementService {
                 .toList();
         ligneRepository.saveAll(lines);
         activityRecorder.recordGlobalReference(TariffAdjustmentActivity.command(batch, lines));
-        return toResponse(batch, lines, null);
+        return toResponse(batch, lines, null, null);
     }
 
     @Transactional(readOnly = true)
@@ -114,19 +115,33 @@ public class TarifUsageAjustementService {
                 ? ajustementRepository.findAllByOrderByCreatedAtDescIdDesc(pageable)
                 : ajustementRepository.findHistory(tarifId, compagnieId, pageable);
         Map<Long, String> users = userNames(result.getContent());
+        LocalDate today = LocalDate.now();
+        Long effectiveOperationId = tarifId == null || result.isEmpty() ? null : tarifUsageRepository.findById(tarifId)
+                .filter(tarif -> Boolean.TRUE.equals(tarif.getActif()))
+                .map(tarif -> resolvePremiums(List.of(tarif), today, compagnieId).get(tarifId))
+                .map(ResolvedPremium::operationId)
+                .orElse(null);
         List<AjustementTarifUsageResponse> items = result.getContent().stream()
                 .map(batch -> toResponse(
                         batch,
                         tarifId == null
                                 ? ligneRepository.findByAjustementIdOrderByTarifUsageIdAsc(batch.getId())
                                 : ligneRepository.findByAjustementIdAndTarifUsageId(batch.getId(), tarifId),
-                        users.get(batch.getCreatedByUserId())
+                        users.get(batch.getCreatedByUserId()),
+                        tarifId == null ? null : applicationStatus(batch, effectiveOperationId, today)
                 ))
                 .toList();
         return PagedResponse.<AjustementTarifUsageResponse>builder()
                 .items(items)
                 .page(PageMetadata.from(result))
                 .build();
+    }
+
+    private StatutApplication applicationStatus(AjustementTarifUsage batch, Long effectiveOperationId, LocalDate today) {
+        if (batch.getDateDebut().isAfter(today)) {
+            return StatutApplication.PROGRAMME;
+        }
+        return batch.getId().equals(effectiveOperationId) ? StatutApplication.EN_VIGUEUR : null;
     }
 
     @Transactional(readOnly = true)
@@ -183,7 +198,7 @@ public class TarifUsageAjustementService {
             LocalDate dateFin
     ) {}
 
-    public record ResolvedPremium(BigDecimal amount, AppliedAdjustment adjustment) {}
+    public record ResolvedPremium(BigDecimal amount, AppliedAdjustment adjustment, Long operationId) {}
 
     @Transactional(readOnly = true)
     public Map<Long, ResolvedPremium> resolvePremiums(Collection<TarifUsage> tarifs, LocalDate referenceDate, Long companyId) {
@@ -194,7 +209,7 @@ public class TarifUsageAjustementService {
         LocalDate date = referenceDate == null ? LocalDate.now() : referenceDate;
         tarifs.stream()
                 .filter(tarif -> tarif.getId() != null)
-                .forEach(tarif -> result.put(tarif.getId(), new ResolvedPremium(basePremium(tarif, companyId, date), null)));
+                .forEach(tarif -> result.put(tarif.getId(), new ResolvedPremium(basePremium(tarif, companyId, date), null, null)));
         if (result.isEmpty()) {
             return result;
         }
@@ -210,7 +225,8 @@ public class TarifUsageAjustementService {
                         ? new AppliedAdjustment(adjustment.getTypeCalcul(), adjustment.getSens(), adjustment.getValeur(),
                                 adjustment.getDateDebut(), adjustment.getDateFin())
                         : null;
-                result.put(tarifId, new ResolvedPremium(applyAdjustment(adjustment, base.amount()), applied));
+                result.put(tarifId, new ResolvedPremium(applyAdjustment(adjustment, base.amount()), applied,
+                        adjustment == null ? null : adjustment.getId()));
             }
         });
         return result;
@@ -297,7 +313,8 @@ public class TarifUsageAjustementService {
     private AjustementTarifUsageResponse toResponse(
             AjustementTarifUsage batch,
             List<LigneAjustementTarifUsage> lines,
-            String userName
+            String userName,
+            StatutApplication statutApplication
     ) {
         return AjustementTarifUsageResponse.builder()
                 .id(batch.getId())
@@ -309,6 +326,7 @@ public class TarifUsageAjustementService {
                 .valeur(batch.getValeur())
                 .dateDebut(batch.getDateDebut())
                 .dateFin(batch.getDateFin())
+                .statutApplication(statutApplication)
                 .motif(batch.getMotif())
                 .createdByUserId(batch.getCreatedByUserId())
                 .createdByName(userName)

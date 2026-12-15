@@ -14,6 +14,8 @@ import java.util.List;
 @Data
 @Builder
 public class AjustementTarifUsageResponse {
+    public enum StatutApplication { EN_VIGUEUR, PROGRAMME }
+
     private Long id;
     private Long compagnieAssuranceId;
     private String compagnieAssuranceNom;
@@ -23,6 +25,7 @@ public class AjustementTarifUsageResponse {
     private BigDecimal valeur;
     private LocalDate dateDebut;
     private LocalDate dateFin;
+    private StatutApplication statutApplication;
     private String motif;
     private Long createdByUserId;
     private String createdByName;

@@ -956,12 +956,21 @@ function TariffHistoryRows({ row, expanded, onToggle }: { row: TarifUsageAdjustm
           </Button>
         </TableCell>
         <TableCell>
-          <Badge variant={row.typeOperation === "REINITIALISATION" ? "secondary" : "outline"}>
-            {row.typeOperation === "REINITIALISATION" ? "Réinitialisation" : "Ajustement"}
-          </Badge>
+          <div className="flex flex-wrap items-center gap-1">
+            <Badge variant={row.typeOperation === "REINITIALISATION" ? "secondary" : "outline"}>
+              {row.typeOperation === "REINITIALISATION" ? "Réinitialisation" : "Ajustement"}
+            </Badge>
+            {row.statutApplication === "EN_VIGUEUR" ? (
+              <Badge variant="outline" className="border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300">En vigueur</Badge>
+            ) : row.statutApplication === "PROGRAMME" ? (
+              <Badge variant="outline" className="border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300">Programmé</Badge>
+            ) : null}
+          </div>
           <div className="mt-1 text-xs text-muted-foreground">{row.compagnieAssuranceNom || "Toutes les compagnies"}</div>
         </TableCell>
-        <TableCell className="whitespace-nowrap">{formatIsoDate(row.dateDebut)} au {row.dateFin ? formatIsoDate(row.dateFin) : "sans fin"}</TableCell>
+        <TableCell className="whitespace-nowrap">
+          {row.dateFin ? `${formatIsoDate(row.dateDebut)} au ${formatIsoDate(row.dateFin)}` : `À partir du ${formatIsoDate(row.dateDebut)}`}
+        </TableCell>
         <TableCell>{value}</TableCell>
         <TableCell>{row.nombreTarifs}</TableCell>
         <TableCell className="max-w-64 truncate" title={row.motif}>{row.motif}</TableCell>

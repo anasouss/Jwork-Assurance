@@ -153,7 +153,7 @@ function QuittanceComparison({ before, after }: { before?: QuittancePreview | nu
   const orderedRows = [...rows.entries()].sort(([, a], [, b]) =>
     Number(a.line.globale) - Number(b.line.globale) || a.line.ordre - b.line.ordre);
   return (
-    <details className="group mt-3">
+    <details className="group border-t pt-2">
       <summary className="flex cursor-pointer list-none items-center gap-2 rounded-md py-2 text-sm font-medium hover:bg-muted/40 focus-visible:outline focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
         <ChevronRight className="size-4 shrink-0 text-muted-foreground group-open:rotate-90" aria-hidden="true" />
         Détail de la quittance
@@ -385,7 +385,6 @@ export function ContractSettingsReviewDialog({
                     <span aria-hidden="true" className="text-muted-foreground">→</span>
                     <span className="font-semibold tabular-nums"><span className="sr-only">Après : </span>{amount(after?.primeNette)}</span>
                   </div>
-                  <QuittanceComparison before={before} after={after} />
                 </section>
               )}
               {preview.modifications.length > 0 && (
@@ -435,6 +434,7 @@ export function ContractSettingsReviewDialog({
                   <ul className="space-y-1">{notes.map((note) => <li key={String(note)}>{note}</li>)}</ul>
                 </div>
               )}
+              {automaticQuittance && <QuittanceComparison before={before} after={after} />}
             </>
           )}
         </div>

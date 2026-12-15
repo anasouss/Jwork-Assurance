@@ -42,11 +42,13 @@ function hasTariffOperationTarget(target: TariffOperationTarget): boolean {
 export default function TarifUsageSettingsPage() {
   const queryClient = useQueryClient();
   const [filterCompanyId, setFilterCompanyId] = useState("");
+  const [referenceDate, setReferenceDate] = useState<string>();
   const [expandedTarifId, setExpandedTarifId] = useState<string>();
   const tarifs = useQuery({
-    queryKey: ["referentiel", "tarifs-usage", "catalogue", filterCompanyId],
+    queryKey: ["referentiel", "tarifs-usage", "catalogue", filterCompanyId, referenceDate],
     queryFn: () => referenceApi.list("tarifs-usage", {
       compagnieAssuranceId: filterCompanyId || undefined,
+      dateReference: referenceDate,
     }),
   });
   const compagnies = useReference("compagnies-assurance");
@@ -224,8 +226,8 @@ export default function TarifUsageSettingsPage() {
         <h1 className="text-xl font-semibold tracking-tight">Tarifs par usage</h1>
       </div>
 
-      <div className="flex flex-col gap-3 rounded-lg border bg-card p-4 md:flex-row md:items-center md:justify-between">
-        <div className="grid gap-3 sm:grid-cols-2">
+      <div className="flex flex-col gap-3 rounded-lg border bg-card p-4 xl:flex-row xl:items-center xl:justify-between">
+        <div className="grid min-w-0 gap-3 sm:grid-cols-3 xl:max-w-3xl xl:flex-1">
         <Field label="Usage">
           <Select value={filterUsageId || "all"} onValueChange={(value) => setFilterUsageId(value === "all" ? "" : value)}>
             <SelectTrigger>
@@ -247,6 +249,29 @@ export default function TarifUsageSettingsPage() {
               {(compagnies.data ?? []).map((company) => <SelectItem key={company.id} value={company.id}>{company.libelle}</SelectItem>)}
             </SelectContent>
           </Select>
+        </Field>
+        <Field label="Tarif au">
+          <div className="flex items-start gap-1">
+            <div className="min-w-0 flex-1">
+              <DatePicker
+                date={referenceDate}
+                placeholder="Aujourd’hui"
+                preserveSelectionWhileTyping
+                onSelect={(date) => setReferenceDate(toDateOnly(date) ?? undefined)}
+              />
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Revenir à aujourd’hui"
+              title="Revenir à aujourd’hui"
+              disabled={!referenceDate}
+              onClick={() => setReferenceDate(undefined)}
+            >
+              <RotateCcw className="size-4" />
+            </Button>
+          </div>
         </Field>
         </div>
         <div className="flex flex-wrap gap-2">

@@ -22,6 +22,7 @@ interface DatePickerProps {
   date?: Date | string
   onSelect?: (date: Date | undefined) => void
   placeholder?: string
+  preserveSelectionWhileTyping?: boolean
   disabled?: boolean
   className?: string
   minDate?: Date
@@ -32,6 +33,8 @@ interface DatePickerProps {
 export function DatePicker({
   date,
   onSelect,
+  placeholder = "JJ/MM/AAAA",
+  preserveSelectionWhileTyping = false,
   disabled = false,
   className,
   minDate,
@@ -105,13 +108,13 @@ export function DatePicker({
           <Input
             value={textValue}
             disabled={disabled}
-            placeholder="JJ/MM/AAAA"
+            placeholder={placeholder}
             inputMode="numeric"
             maxLength={10}
             onChange={(event) => {
               setTypedError("")
               setTextValue(formatDateInput(event.target.value))
-              onSelect?.(undefined)
+              if (!preserveSelectionWhileTyping) onSelect?.(undefined)
             }}
             onBlur={commitTypedDate}
             onKeyDown={(event) => {

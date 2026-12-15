@@ -559,16 +559,31 @@ public class ContratService {
                 new ArrayList<>(nextVehicles.values()), new ArrayList<>(nextTrailers.values()));
         boolean confirmation = (!vehicles.isEmpty() || !trailers.isEmpty() || !current.isEmpty())
                 && (recalculate || changes.stream().anyMatch(change -> !"Libellé du relevé".equals(change.champ())));
+        List<DraftContractSettingsPreview.Cible> targets = new ArrayList<>();
+        for (int index = 0; index < vehicles.size(); index++) {
+            Vehicule vehicle = vehicles.get(index);
+            targets.add(draftSettingsTarget(index, false, vehicle.getImmatriculation(), vehicle.getUsage()));
+        }
+        for (int index = 0; index < trailers.size(); index++) {
+            Remorque trailer = trailers.get(index);
+            targets.add(draftSettingsTarget(index, true, trailer.getImmatriculation(), trailer.getUsage()));
+        }
         var displayed = new DraftContractSettingsPreview(null, confirmation, changes, before, after,
-                vehicles.stream().map(vehicle -> firstNonNull(vehicle.getImmatriculation(), "Sans immatriculation")).toList(),
-                trailers.stream().map(trailer -> firstNonNull(trailer.getImmatriculation(), "Sans immatriculation")).toList(),
+                targets.stream().filter(target -> !target.remorque()).map(DraftContractSettingsPreview.Cible::immatriculation).toList(),
+                targets.stream().filter(DraftContractSettingsPreview.Cible::remorque).map(DraftContractSettingsPreview.Cible::immatriculation).toList(),
+                targets,
                 Boolean.TRUE.equals(pricing.getSaisiePrimeNette()), !assistances.isEmpty());
         var revisions = java.util.stream.Stream.of(List.of(contrat), vehicles, trailers, current, assistances)
                 .flatMap(Collection::stream).map(entity -> entity.getId() + ":" + entity.getUpdatedAt()).toList();
         var preview = new DraftContractSettingsPreview(
                 previewFingerprint(List.of(displayed, revisions, request)), confirmation, changes, before, after,
-                displayed.vehicules(), displayed.remorques(), displayed.primesManuelles(), displayed.assistanceInchangee());
+                displayed.vehicules(), displayed.remorques(), displayed.cibles(), displayed.primesManuelles(), displayed.assistanceInchangee());
         return new DraftSettingsPlan(contrat, pricing, nextVehicles, nextTrailers, calculated, preview);
+    }
+
+    private DraftContractSettingsPreview.Cible draftSettingsTarget(int index, boolean trailer, String plate, Usage usage) {
+        return new DraftContractSettingsPreview.Cible(index, trailer, firstNonNull(blankToNull(plate), "Sans immatriculation"),
+                usage == null ? null : blankToNull(usage.getCode()));
     }
 
     private record DraftSettingsPlan(Contrat contrat, Contrat pricing, Map<Vehicule, Vehicule> vehicules,

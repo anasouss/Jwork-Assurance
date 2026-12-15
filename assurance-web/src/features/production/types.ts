@@ -1192,6 +1192,7 @@ export type DraftContractSettingsPreview = {
   apres?: QuittancePreview | null;
   vehicules: string[];
   remorques: string[];
+  cibles?: { index: number; remorque: boolean; immatriculation: string; usageCode?: string | null }[];
   primesManuelles: boolean;
   assistanceInchangee: boolean;
 };

@@ -2,11 +2,13 @@ package com.assurance.service;
 
 import com.assurance.activity.BusinessActivityRecorder;
 import com.assurance.dto.request.CreateContratRequest;
+import com.assurance.dto.response.DraftContractSettingsPreview;
 import com.assurance.entity.Agence;
 import com.assurance.entity.BrancheAssurance;
 import com.assurance.entity.CompagnieAssurance;
 import com.assurance.entity.Contrat;
 import com.assurance.entity.GrilleTarifaire;
+import com.assurance.entity.Usage;
 import com.assurance.entity.Vehicule;
 import com.assurance.enums.ModeSaisieGarantieContrat;
 import com.assurance.enums.StatutContrat;
@@ -95,6 +97,7 @@ class DraftContractSettingsTest {
     @Test
     void previewOfNewPeriodDoesNotMutateSavedTargets() {
         when(contracts.findByAgenceIdAndId(1L, 10L)).thenReturn(Optional.of(draft));
+        vehicle.setUsage(Usage.builder().code("C1").build());
 
         var preview = service.previewDraftSettings(1L, 10L, request);
 
@@ -104,6 +107,7 @@ class DraftContractSettingsTest {
             assertThat(change.apres()).isEqualTo("01/01/2027");
         });
         assertThat(preview.vehicules()).containsExactly("12345-A-33");
+        assertThat(preview.cibles()).containsExactly(new DraftContractSettingsPreview.Cible(0, false, "12345-A-33", "C1"));
         assertThat(draft.getDateEffet()).isEqualTo(originalStart);
         assertThat(vehicle.getDateEffet()).isEqualTo(originalStart);
     }

@@ -1,5 +1,6 @@
 import { AlertCircle, ChevronRight, Info, LoaderCircle, RefreshCw, Save } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -32,7 +33,14 @@ function ComparisonHeader({ label, numeric = false }: { label: string; numeric?:
   return (
     <TableHeader className="bg-emerald-100/70 dark:bg-emerald-950/60 [&_th]:whitespace-normal [&_th]:font-semibold [&_th]:text-foreground">
       <TableRow className="hover:bg-transparent">
-        <TableHead scope="col">{label}</TableHead>
+        <TableHead scope="col">
+          {numeric ? (
+            <>
+              <span className="sr-only sm:not-sr-only">{label}</span>
+              <span className="sm:hidden" aria-hidden="true">Immat.</span>
+            </>
+          ) : label}
+        </TableHead>
         <TableHead scope="col" className={cn(numeric && "text-right")}>Avant</TableHead>
         <TableHead scope="col" className={cn(numeric && "text-right")}>Après</TableHead>
         {numeric && <TableHead scope="col" className="text-right">Écart</TableHead>}
@@ -44,6 +52,7 @@ function ComparisonHeader({ label, numeric = false }: { label: string; numeric?:
 type TargetComparison = {
   key: string;
   label: string;
+  usageCode?: string | null;
   type: string;
   before?: number;
   after?: number;
@@ -57,16 +66,20 @@ function TargetComparisonTable({
   targets: TargetComparison[];
   reconciliation?: { before: number | null; after: number | null };
 }) {
+  const mixedTargets = targets.some((target) => target.type !== targets[0]?.type);
   return (
     <div className="overflow-hidden rounded-md border">
       <Table className={amountComparisonTable}>
-        <ComparisonHeader label="Cible" numeric />
+        <ComparisonHeader label="Immatriculation" numeric />
         <TableBody>
-          {targets.map(({ key, label, type, before, after, difference }) => (
+          {targets.map(({ key, label, usageCode, type, before, after, difference }) => (
             <TableRow key={key}>
               <TableCell>
-                <span className="block font-medium">{label}</span>
-                <span className="text-xs text-muted-foreground">{type}</span>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="min-w-0 font-medium">{label}</span>
+                  {usageCode && <Badge variant="outline" aria-label={`Usage ${usageCode}`}>{usageCode}</Badge>}
+                </div>
+                {mixedTargets && <span className="text-xs text-muted-foreground">{type}</span>}
               </TableCell>
               <TableCell className="text-right tabular-nums text-muted-foreground">{amount(before)}</TableCell>
               <TableCell className="text-right font-medium tabular-nums">{amount(after)}</TableCell>
@@ -104,17 +117,19 @@ export function ContractSettingsReviewDialog({
   const before = preview?.avant;
   const after = preview?.apres;
   const difference = amountDifference(before?.primeTotale, after?.primeTotale);
-  const targets: TargetComparison[] = (preview ? [
-    ...preview.vehicules.map((label, index) => ({ label, index, kind: "vehiculeIndex" as const })),
-    ...preview.remorques.map((label, index) => ({ label, index, kind: "remorqueIndex" as const })),
-  ] : []).map(({ label, index, kind }) => {
+  const previewTargets = preview?.cibles ?? [
+    ...(preview?.vehicules ?? []).map((immatriculation, index) => ({ immatriculation, index, remorque: false, usageCode: null })),
+    ...(preview?.remorques ?? []).map((immatriculation, index) => ({ immatriculation, index, remorque: true, usageCode: null })),
+  ];
+  const targets: TargetComparison[] = previewTargets.map(({ immatriculation, index, remorque, usageCode }) => {
+    const kind = remorque ? "remorqueIndex" : "vehiculeIndex";
     const total = (quittance?: QuittancePreview | null) => quittance?.targetSummaries?.find(
       (item) => item[kind] === index
     )?.primeTotale;
     const previous = total(before);
     const proposed = total(after);
     return {
-      key: `${kind}-${index}`, label, type: kind === "vehiculeIndex" ? "Véhicule" : "Remorque",
+      key: `${kind}-${index}`, label: immatriculation, usageCode, type: remorque ? "Remorque" : "Véhicule",
       before: previous, after: proposed, difference: amountDifference(previous, proposed),
     };
   });

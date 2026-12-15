@@ -166,14 +166,32 @@ public class TarifUsageAjustementService {
 
     @Transactional(readOnly = true)
     public Map<Long, BigDecimal> resolvePrimeNettes(Collection<TarifUsage> tarifs, LocalDate referenceDate, Long companyId) {
+        Map<Long, BigDecimal> amounts = new LinkedHashMap<>();
+        resolvePremiums(tarifs, referenceDate, companyId)
+                .forEach((id, premium) -> amounts.put(id, premium.amount()));
+        return amounts;
+    }
+
+    public record AppliedAdjustment(
+            TypeCalculAjustementTarifUsage typeCalcul,
+            SensAjustementTarifUsage sens,
+            BigDecimal valeur,
+            LocalDate dateDebut,
+            LocalDate dateFin
+    ) {}
+
+    public record ResolvedPremium(BigDecimal amount, AppliedAdjustment adjustment) {}
+
+    @Transactional(readOnly = true)
+    public Map<Long, ResolvedPremium> resolvePremiums(Collection<TarifUsage> tarifs, LocalDate referenceDate, Long companyId) {
         if (tarifs == null || tarifs.isEmpty()) {
             return Map.of();
         }
-        Map<Long, BigDecimal> result = new LinkedHashMap<>();
+        Map<Long, ResolvedPremium> result = new LinkedHashMap<>();
         LocalDate date = referenceDate == null ? LocalDate.now() : referenceDate;
         tarifs.stream()
                 .filter(tarif -> tarif.getId() != null)
-                .forEach(tarif -> result.put(tarif.getId(), basePremium(tarif, companyId, date)));
+                .forEach(tarif -> result.put(tarif.getId(), new ResolvedPremium(basePremium(tarif, companyId, date), null)));
         if (result.isEmpty()) {
             return result;
         }
@@ -182,8 +200,14 @@ public class TarifUsageAjustementService {
                 : ligneRepository.findApplicableForCompany(result.keySet(), date, companyId);
         lines.forEach(line -> {
             Long tarifId = line.getTarifUsage().getId();
-            if (result.get(tarifId) != null && adjusted.add(tarifId)) {
-                result.put(tarifId, applyAdjustment(line.getAjustement(), result.get(tarifId)));
+            ResolvedPremium base = result.get(tarifId);
+            if (base != null && base.amount() != null && adjusted.add(tarifId)) {
+                AjustementTarifUsage adjustment = line.getAjustement();
+                AppliedAdjustment applied = adjustment != null && adjustment.getTypeOperation() == TypeOperationTarifUsage.AJUSTEMENT
+                        ? new AppliedAdjustment(adjustment.getTypeCalcul(), adjustment.getSens(), adjustment.getValeur(),
+                                adjustment.getDateDebut(), adjustment.getDateFin())
+                        : null;
+                result.put(tarifId, new ResolvedPremium(applyAdjustment(adjustment, base.amount()), applied));
             }
         });
         return result;

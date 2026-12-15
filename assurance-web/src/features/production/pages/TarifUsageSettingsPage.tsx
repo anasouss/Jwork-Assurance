@@ -630,15 +630,16 @@ export default function TarifUsageSettingsPage() {
                   <TableHead>Sous-classe</TableHead>
                   <TableHead>Compagnies</TableHead>
                   <TableHead>Prime par place</TableHead>
-                  <TableHead className="text-right">Tarif initial hors places</TableHead>
-                  <TableHead className="text-right">Tarif ajusté hors places</TableHead>
+                  <TableHead className="text-right" title="Tarif initial hors prime par place">Tarif initial</TableHead>
+                  <TableHead className="text-right">Ajustement</TableHead>
+                  <TableHead className="text-right" title="Tarif ajusté hors prime par place">Tarif ajusté</TableHead>
                   <TableHead className="w-20 text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {filteredTarifs.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={13} className="py-8 text-center text-muted-foreground">
+                    <TableCell colSpan={14} className="py-8 text-center text-muted-foreground">
                       {tarifs.isError ? "Impossible de charger les tarifs." : tarifs.isPending ? "Chargement..." : "Aucun tarif usage."}
                     </TableCell>
                   </TableRow>
@@ -679,12 +680,14 @@ export default function TarifUsageSettingsPage() {
                       {money(tarif.primeNetteRetenue)}
                       {tarif.tarifCompagnieApplique ? <Badge variant="outline" className="ml-2">Compagnie</Badge> : null}
                     </TableCell>
-                    <TableCell className="text-right font-medium">
-                      {money(tarif.primeNette)}
-                      {toNumber(tarif.primeNette) !== toNumber(tarif.primeNetteRetenue) ? (
-                        <Badge variant="secondary" className="ml-2">Ajusté</Badge>
-                      ) : null}
+                    <TableCell className="text-right tabular-nums">
+                      {tarif.ajustementApplique ? (
+                        <span title={`Du ${formatIsoDate(tarif.ajustementApplique.dateDebut)}${tarif.ajustementApplique.dateFin ? ` au ${formatIsoDate(tarif.ajustementApplique.dateFin)}` : " sans date de fin"}`}>
+                          {formatTariffAdjustment(tarif.ajustementApplique)}
+                        </span>
+                      ) : <span className="text-muted-foreground">-</span>}
                     </TableCell>
+                    <TableCell className="text-right font-medium tabular-nums">{money(tarif.primeNette)}</TableCell>
                     <TableCell className="text-right">
                       <TableRowActions
                         label={`Actions tarif ${text(tarif.usageCode)}`}
@@ -707,14 +710,14 @@ export default function TarifUsageSettingsPage() {
                   </TableRow>
                   {expandedTarifId === tarif.id && tarif.tarifsCompagnies?.length ? (
                     <TableRow>
-                      <TableCell colSpan={13} className="whitespace-normal bg-muted/30 px-6 py-3">
+                      <TableCell colSpan={14} className="whitespace-normal bg-muted/30 px-6 py-3">
                         <Table>
                           <TableHeader>
                             <TableRow>
                               <TableHead>Compagnie</TableHead>
                               <TableHead>Début</TableHead>
                               <TableHead>Fin</TableHead>
-                              <TableHead className="text-right">Tarif initial hors places</TableHead>
+                              <TableHead className="text-right" title="Tarif initial hors prime par place">Tarif initial</TableHead>
                               <TableHead className="text-right">Prime par place</TableHead>
                             </TableRow>
                           </TableHeader>
@@ -906,10 +909,14 @@ function HistoryDialog({
   );
 }
 
+function formatTariffAdjustment(adjustment: Pick<TarifUsageAdjustment, "sens" | "typeCalcul" | "valeur">) {
+  return `${adjustment.sens === "BAISSE" ? "-" : "+"}${money(adjustment.valeur)}${adjustment.typeCalcul === "POURCENTAGE" ? " %" : " DH"}`;
+}
+
 function TariffHistoryRows({ row, expanded, onToggle }: { row: TarifUsageAdjustment; expanded: boolean; onToggle: () => void }) {
   const value = row.typeOperation === "REINITIALISATION"
     ? "Tarif initial"
-    : `${row.sens === "BAISSE" ? "-" : "+"}${money(row.valeur)}${row.typeCalcul === "POURCENTAGE" ? " %" : " DH"}`;
+    : formatTariffAdjustment(row);
   return (
     <>
       <TableRow>

@@ -971,10 +971,10 @@ public class ReferentielController {
                 ? tarifUsageRepository.findAll()
                 : tarifUsageRepository.findByUsage_IdAndActifTrue(usageId);
         LocalDate date = dateReference == null ? LocalDate.now() : dateReference;
-        Map<Long, BigDecimal> effectivePremiums = tarifUsageAjustementService.resolvePrimeNettes(tarifs, date, compagnieAssuranceId);
+        var effectivePremiums = tarifUsageAjustementService.resolvePremiums(tarifs, date, compagnieAssuranceId);
         return ResponseEntity.ok(ApiResponse.success(tarifs.stream()
                 .filter(tarif -> Boolean.TRUE.equals(tarif.getActif()))
-                .filter(tarif -> compagnieAssuranceId == null || effectivePremiums.get(tarif.getId()) != null)
+                .filter(tarif -> compagnieAssuranceId == null || effectivePremiums.get(tarif.getId()).amount() != null)
                 .sorted(Comparator
                         .comparing((TarifUsage tarif) -> tarif.getUsage() != null ? tarif.getUsage().getCode() : "")
                         .thenComparing(TarifUsage::getPuissanceFiscaleMin, Comparator.nullsLast(Comparator.naturalOrder())))
@@ -2432,10 +2432,11 @@ public class ReferentielController {
     }
 
     private Map<String, Object> toTarifUsageResponse(TarifUsage tarif) {
-        return toTarifUsageResponse(tarif, tarif.getPrimeNette(), null);
+        return toTarifUsageResponse(tarif, new TarifUsageAjustementService.ResolvedPremium(tarif.getPrimeNette(), null), null);
     }
 
-    private Map<String, Object> toTarifUsageResponse(TarifUsage tarif, BigDecimal effectivePrimeNette, TarifUsageCompagnie scopedRate) {
+    private Map<String, Object> toTarifUsageResponse(
+            TarifUsage tarif, TarifUsageAjustementService.ResolvedPremium premium, TarifUsageCompagnie scopedRate) {
         Usage usage = tarif.getUsage();
         CategorieTransport categorieTransport = tarif.getCategorieTransport();
         List<Carburant> carburants = tarif.getCarburants().stream()
@@ -2470,7 +2471,8 @@ public class ReferentielController {
                         .map(Carburant::getLibelle)
                         .collect(java.util.stream.Collectors.joining(", ")))
                 .putValue("primeNetteInitiale", tarif.getPrimeNette())
-                .putValue("primeNette", effectivePrimeNette)
+                .putValue("primeNette", premium.amount())
+                .putValue("ajustementApplique", premium.adjustment())
                 .putValue("primeParPlace", tarif.getPrimeParPlace())
                 .putValue("primeNetteRetenue", scopedRate == null ? tarif.getPrimeNette() : scopedRate.getPrimeNette())
                 .putValue("primeParPlaceRetenue", scopedRate == null ? tarif.getPrimeParPlace() : scopedRate.getPrimeParPlace())

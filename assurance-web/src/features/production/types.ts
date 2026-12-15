@@ -13,6 +13,7 @@ export type ReferenceOption = {
   compagnieAssuranceId?: string | null;
   compagnieAssuranceLibelle?: string | null;
   tarifsCompagnies?: TarifUsageCompagnie[];
+  ajustementApplique?: Pick<TarifUsageAdjustment, "typeCalcul" | "sens" | "valeur" | "dateDebut" | "dateFin"> | null;
   critereSelectionTarif?: "TAUX_PRIME" | "TAUX_FRANCHISE" | null;
   champMoteur?: "CYLINDREE" | "PUISSANCE_FISCALE" | null;
   conducteurPermisRequis?: boolean | null;

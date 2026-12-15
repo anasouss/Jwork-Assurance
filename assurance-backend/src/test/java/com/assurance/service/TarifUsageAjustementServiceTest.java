@@ -26,6 +26,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -123,6 +124,43 @@ class TarifUsageAjustementServiceTest {
         assertThat(service.resolvePrimeNettes(List.of(tarif), start, 8L).get(1L)).isEqualByComparingTo("100");
         tarif.setPrimeNette(null);
         assertThat(service.resolvePrimeNettes(List.of(tarif), start, 8L).get(1L)).isNull();
+    }
+
+    @Test
+    void resolvedPremiumReportsTheRuleAppliedToTheSelectedCompanyAndDate() {
+        TarifUsage tarif = tariff("100");
+        LocalDate date = LocalDate.of(2027, 1, 15);
+        CompagnieAssurance company = company(7L);
+        attachRate(tarif, company, date.minusDays(14), date.plusDays(14), "125");
+        var companyAdjustment = AjustementTarifUsage.builder()
+                .compagnie(company)
+                .typeOperation(TypeOperationTarifUsage.AJUSTEMENT)
+                .typeCalcul(TypeCalculAjustementTarifUsage.MONTANT_FIXE)
+                .sens(SensAjustementTarifUsage.BAISSE)
+                .valeur(new BigDecimal("15"))
+                .dateDebut(date)
+                .dateFin(date)
+                .build();
+        var commonAdjustment = AjustementTarifUsage.builder()
+                .typeOperation(TypeOperationTarifUsage.AJUSTEMENT)
+                .typeCalcul(TypeCalculAjustementTarifUsage.POURCENTAGE)
+                .sens(SensAjustementTarifUsage.HAUSSE)
+                .valeur(new BigDecimal("10"))
+                .dateDebut(date.minusDays(1))
+                .build();
+        var companyLine = LigneAjustementTarifUsage.builder().tarifUsage(tarif).ajustement(companyAdjustment).build();
+        var commonLine = LigneAjustementTarifUsage.builder().tarifUsage(tarif).ajustement(commonAdjustment).build();
+        when(ligneRepository.findApplicableForCompany(Set.of(1L), date, 7L)).thenReturn(List.of(companyLine, commonLine));
+        when(ligneRepository.findApplicableForCompany(Set.of(1L), date.plusDays(1), 7L)).thenReturn(List.of(commonLine));
+
+        var companyPremium = service.resolvePremiums(List.of(tarif), date, 7L).get(1L);
+        assertThat(companyPremium.amount()).isEqualByComparingTo("110");
+        assertThat(companyPremium.adjustment().typeCalcul()).isEqualTo(TypeCalculAjustementTarifUsage.MONTANT_FIXE);
+        assertThat(companyPremium.adjustment().valeur()).isEqualByComparingTo("15");
+
+        var laterPremium = service.resolvePremiums(List.of(tarif), date.plusDays(1), 7L).get(1L);
+        assertThat(laterPremium.amount()).isEqualByComparingTo("137.50");
+        assertThat(laterPremium.adjustment().typeCalcul()).isEqualTo(TypeCalculAjustementTarifUsage.POURCENTAGE);
     }
 
     @Test

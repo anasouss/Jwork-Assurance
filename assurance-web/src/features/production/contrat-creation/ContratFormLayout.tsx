@@ -566,7 +566,7 @@ export function ContratFormLayout({
         </Button>
       </div>
 
-      <ContractSettingsReviewDialog review={form.contractSettingsReview} />
+      <ContractSettingsReviewDialog review={form.contractSettingsReview} automaticQuittance={form.typeContrat !== "PARTICULIER"} />
       <CreationSuccessDialog
         open={Boolean(form.creationSuccess)}
         title="Contrat créé"

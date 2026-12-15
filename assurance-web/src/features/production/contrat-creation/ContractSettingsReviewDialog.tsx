@@ -1,3 +1,4 @@
+import { Fragment, useState } from "react";
 import { AlertCircle, ChevronRight, Info, LoaderCircle, RefreshCw, Save } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -7,6 +8,7 @@ import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, Table
 import { cn } from "@/lib/utils";
 import type { QuittancePreview } from "../types";
 import { moneyAmount } from "../utils/format";
+import { changedTariffFields, sameNumber, type TariffGuarantee } from "./guarantee-comparison";
 import type { ContratCreationFormState } from "./useContratCreationForm";
 
 const comparisonTable = "table-fixed [&_th:first-child]:w-[42%] [&_td]:whitespace-normal [&_td]:[overflow-wrap:anywhere]";
@@ -29,7 +31,7 @@ function differenceTone(value: number | null) {
   return value < 0 ? "text-red-700 dark:text-red-300" : "text-foreground";
 }
 
-function ComparisonHeader({ label, numeric = false }: { label: string; numeric?: boolean }) {
+function ComparisonHeader({ label, numeric = false, onlyLabel = false }: { label: string; numeric?: boolean; onlyLabel?: boolean }) {
   return (
     <TableHeader className="bg-emerald-100/70 dark:bg-emerald-950/60 [&_th]:whitespace-normal [&_th]:font-semibold [&_th]:text-foreground">
       <TableRow className="hover:bg-transparent">
@@ -41,9 +43,13 @@ function ComparisonHeader({ label, numeric = false }: { label: string; numeric?:
             </>
           ) : label}
         </TableHead>
-        <TableHead scope="col" className={cn(numeric && "text-right")}>Avant</TableHead>
-        <TableHead scope="col" className={cn(numeric && "text-right")}>Après</TableHead>
-        {numeric && <TableHead scope="col" className="text-right">Écart</TableHead>}
+        {!onlyLabel && (
+          <>
+            <TableHead scope="col" className={cn(numeric && "text-right")}>Avant</TableHead>
+            <TableHead scope="col" className={cn(numeric && "text-right")}>Après</TableHead>
+            {numeric && <TableHead scope="col" className="text-right">Écart</TableHead>}
+          </>
+        )}
       </TableRow>
     </TableHeader>
   );
@@ -57,37 +63,206 @@ type TargetComparison = {
   before?: number;
   after?: number;
   difference: number | null;
+  rc?: { before?: number; after?: number };
+  guaranteeChanges: GuaranteeChange[];
 };
+
+type GuaranteeChange = {
+  key: string;
+  label: string;
+  before?: number;
+  after?: number;
+  fields: string[];
+};
+
+function guaranteesByTarget(quittance?: QuittancePreview | null) {
+  const targets = new Map<string, Map<string, TariffGuarantee>>();
+  for (const guarantee of quittance?.garanties ?? []) {
+    const key = guarantee.vehiculeIndex != null ? `vehiculeIndex-${guarantee.vehiculeIndex}`
+      : guarantee.remorqueIndex != null ? `remorqueIndex-${guarantee.remorqueIndex}` : null;
+    const id = guarantee.garantieId ?? guarantee.code;
+    if (!key || !id) continue;
+    const group = targets.get(key) ?? new Map<string, TariffGuarantee>();
+    group.set(id, guarantee);
+    targets.set(key, group);
+  }
+  return targets;
+}
+
+function compareTargetGuarantees(before?: Map<string, TariffGuarantee>, after?: Map<string, TariffGuarantee>) {
+  const changes: GuaranteeChange[] = [];
+  for (const key of new Set([...(before?.keys() ?? []), ...(after?.keys() ?? [])])) {
+    const previous = before?.get(key);
+    const proposed = after?.get(key);
+    const guarantee = proposed ?? previous;
+    if (!guarantee) continue;
+    const fields = proposed ? changedTariffFields(previous, proposed) : ["Garantie absente après modification"];
+    if (fields.length || !sameNumber(previous?.primeNette, proposed?.primeNette)) {
+      changes.push({
+        key,
+        label: [guarantee.code, guarantee.libelle].filter(Boolean).join(" · ") || "Garantie",
+        before: previous?.primeNette,
+        after: proposed?.primeNette,
+        fields,
+      });
+    }
+  }
+  return changes;
+}
+
+function rcPremium(guarantees?: Map<string, TariffGuarantee>) {
+  return guarantees && [...guarantees.values()].find((guarantee) => guarantee.code?.trim().toUpperCase() === "RC")?.primeNette;
+}
+
+function NetPremiumComparison({ before, after }: { before?: number; after?: number }) {
+  return (
+    <span className="inline-flex flex-wrap items-baseline gap-x-1.5 tabular-nums">
+      <span className="text-muted-foreground"><span className="sr-only">Avant : </span>{amount(before)}</span>
+      <span aria-hidden="true" className="text-muted-foreground">→</span>
+      <span className="font-medium"><span className="sr-only">Après : </span>{amount(after)}</span>
+    </span>
+  );
+}
+
+type QuittanceLine = QuittancePreview["lignes"][number];
+const quittanceColumns = [
+  ["primeNette", "Prime nette"],
+  ["taxe", "Taxes"],
+  ["taxeParafiscale", "TPF"],
+  ["accessoire", "Accessoires"],
+  ["cnpac", "CNPAC"],
+  ["primeTotale", "Montant TTC"],
+] as const;
+const quittanceCategoryLabels: Record<string, string> = {
+  AUTOMOBILE: "Automobile",
+  CORPOREL: "Corporel",
+  ASSISTANCE: "Assistance",
+  TOTAL: "Total",
+};
+
+function QuittanceComparison({ before, after }: { before?: QuittancePreview | null; after?: QuittancePreview | null }) {
+  const rows = new Map<string, { line: QuittanceLine; before?: QuittanceLine; after?: QuittanceLine }>();
+  for (const [side, quittance] of [["before", before], ["after", after]] as const) {
+    for (const line of quittance?.lignes ?? []) {
+      const key = `${line.categorie}-${line.ordre}`;
+      rows.set(key, { ...rows.get(key), line, [side]: line });
+    }
+  }
+  if (!rows.size) return null;
+
+  const orderedRows = [...rows.entries()].sort(([, a], [, b]) =>
+    Number(a.line.globale) - Number(b.line.globale) || a.line.ordre - b.line.ordre);
+  return (
+    <details className="group mt-3">
+      <summary className="flex cursor-pointer list-none items-center gap-2 rounded-md py-2 text-sm font-medium hover:bg-muted/40 focus-visible:outline focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+        <ChevronRight className="size-4 shrink-0 text-muted-foreground group-open:rotate-90" aria-hidden="true" />
+        Détail de la quittance
+      </summary>
+      <div className="mt-1 rounded-md border" role="region" aria-label="Comparaison des lignes de quittance en dirhams" tabIndex={0}>
+        <Table className="min-w-[42rem]">
+          <TableHeader className="bg-emerald-100/70 dark:bg-emerald-950/60">
+            <TableRow className="hover:bg-transparent">
+              <TableHead scope="col" className="font-semibold">Catégorie</TableHead>
+              {quittanceColumns.map(([key, label]) => (
+                <TableHead key={key} scope="col" className="text-right font-semibold">{label}</TableHead>
+              ))}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {orderedRows.map(([key, { line, before: beforeLine, after: afterLine }]) => (
+                <TableRow key={key} className={cn("align-top", line.globale && "bg-muted/45 font-semibold")}>
+                  <th scope="row" className="p-2 text-left font-semibold">{quittanceCategoryLabels[line.categorie] ?? line.categorie}</th>
+                  {quittanceColumns.map(([column]) => (
+                    <TableCell key={column} className="space-y-0.5 text-right align-top tabular-nums">
+                      <div className="text-xs text-muted-foreground">Avant : {amount(beforeLine?.[column])}</div>
+                      <div><span className="text-xs text-emerald-800 dark:text-emerald-300">Après :</span> {amount(afterLine?.[column])}</div>
+                    </TableCell>
+                  ))}
+                </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+    </details>
+  );
+}
 
 function TargetComparisonTable({
   targets,
   reconciliation,
+  showAmounts = true,
 }: {
   targets: TargetComparison[];
   reconciliation?: { before: number | null; after: number | null };
+  showAmounts?: boolean;
 }) {
   const mixedTargets = targets.some((target) => target.type !== targets[0]?.type);
+  const [expandedKey, setExpandedKey] = useState<string>();
   return (
     <div className="overflow-hidden rounded-md border">
-      <Table className={amountComparisonTable}>
-        <ComparisonHeader label="Immatriculation" numeric />
+      <Table className={showAmounts ? amountComparisonTable : undefined}>
+        <ComparisonHeader label="Immatriculation" numeric={showAmounts} onlyLabel={!showAmounts} />
         <TableBody>
-          {targets.map(({ key, label, usageCode, type, before, after, difference }) => (
-            <TableRow key={key}>
+          {targets.map(({ key, label, usageCode, type, before, after, difference, rc, guaranteeChanges }) => (
+            <Fragment key={key}>
+            <TableRow>
               <TableCell>
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span className="min-w-0 font-medium">{label}</span>
                   {usageCode && <Badge variant="outline" aria-label={`Usage ${usageCode}`}>{usageCode}</Badge>}
                 </div>
                 {mixedTargets && <span className="text-xs text-muted-foreground">{type}</span>}
+                {rc && (
+                  <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs">
+                    <span className="text-muted-foreground">RC nette (DH)</span>
+                    <NetPremiumComparison before={rc.before} after={rc.after} />
+                  </div>
+                )}
+                {guaranteeChanges.length > 0 && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="mt-1 h-auto min-h-7 justify-start whitespace-normal px-1 text-left text-xs"
+                    aria-label={`Garanties modifiées (${guaranteeChanges.length}) · ${label}`}
+                    aria-expanded={expandedKey === key}
+                    onClick={() => setExpandedKey((current) => current === key ? undefined : key)}
+                  >
+                    <ChevronRight className={cn("size-3.5", expandedKey === key && "rotate-90")} aria-hidden="true" />
+                    Garanties modifiées ({guaranteeChanges.length})
+                  </Button>
+                )}
               </TableCell>
-              <TableCell className="text-right tabular-nums text-muted-foreground">{amount(before)}</TableCell>
-              <TableCell className="text-right font-medium tabular-nums">{amount(after)}</TableCell>
-              <TableCell className={cn("text-right font-medium tabular-nums", differenceTone(difference))}>{signedAmount(difference)}</TableCell>
+              {showAmounts && (
+                <>
+                  <TableCell className="text-right tabular-nums text-muted-foreground">{amount(before)}</TableCell>
+                  <TableCell className="text-right font-medium tabular-nums">{amount(after)}</TableCell>
+                  <TableCell className={cn("text-right font-medium tabular-nums", differenceTone(difference))}>{signedAmount(difference)}</TableCell>
+                </>
+              )}
             </TableRow>
+            {expandedKey === key && guaranteeChanges.length > 0 && (
+              <TableRow className="bg-muted/25 hover:bg-muted/25">
+                <TableCell colSpan={showAmounts ? 4 : 1} className="whitespace-normal px-3 py-2">
+                  <div className="mb-1 text-xs font-medium text-muted-foreground">Primes nettes (DH)</div>
+                  <ul className="divide-y text-sm">
+                    {guaranteeChanges.map((change) => (
+                      <li key={change.key} className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-2">
+                        <div className="min-w-0">
+                          <span className="font-medium">{change.label}</span>
+                          {change.fields.map((field) => <p key={field} className="text-xs text-muted-foreground">{field}</p>)}
+                        </div>
+                        <NetPremiumComparison before={change.before} after={change.after} />
+                      </li>
+                    ))}
+                  </ul>
+                </TableCell>
+              </TableRow>
+            )}
+            </Fragment>
           ))}
         </TableBody>
-        {reconciliation && (
+        {showAmounts && reconciliation && (
           <TableFooter className="bg-muted/45 text-xs text-muted-foreground">
             <TableRow className="hover:bg-transparent">
               <th scope="row" className="p-2 text-left font-medium">Écart avec la quittance</th>
@@ -110,8 +285,10 @@ function detailDifference(total: number | undefined, values: (number | undefined
 
 export function ContractSettingsReviewDialog({
   review,
+  automaticQuittance,
 }: {
   review: ContratCreationFormState["contractSettingsReview"];
+  automaticQuittance: boolean;
 }) {
   const { preview, loading, saving, error } = review;
   const before = preview?.avant;
@@ -121,26 +298,37 @@ export function ContractSettingsReviewDialog({
     ...(preview?.vehicules ?? []).map((immatriculation, index) => ({ immatriculation, index, remorque: false, usageCode: null })),
     ...(preview?.remorques ?? []).map((immatriculation, index) => ({ immatriculation, index, remorque: true, usageCode: null })),
   ];
+  const beforeGuarantees = guaranteesByTarget(before);
+  const afterGuarantees = guaranteesByTarget(after);
+  const showGuaranteeAmounts = automaticQuittance && !preview?.primesManuelles;
   const targets: TargetComparison[] = previewTargets.map(({ immatriculation, index, remorque, usageCode }) => {
     const kind = remorque ? "remorqueIndex" : "vehiculeIndex";
+    const key = `${kind}-${index}`;
     const total = (quittance?: QuittancePreview | null) => quittance?.targetSummaries?.find(
       (item) => item[kind] === index
     )?.primeTotale;
     const previous = total(before);
     const proposed = total(after);
+    const previousGuarantees = beforeGuarantees.get(key);
+    const proposedGuarantees = afterGuarantees.get(key);
+    const rcBefore = rcPremium(previousGuarantees);
+    const rcAfter = rcPremium(proposedGuarantees);
     return {
-      key: `${kind}-${index}`, label: immatriculation, usageCode, type: remorque ? "Remorque" : "Véhicule",
+      key, label: immatriculation, usageCode, type: remorque ? "Remorque" : "Véhicule",
       before: previous, after: proposed, difference: amountDifference(previous, proposed),
+      rc: showGuaranteeAmounts && (rcBefore != null || rcAfter != null) ? { before: rcBefore, after: rcAfter } : undefined,
+      guaranteeChanges: showGuaranteeAmounts ? compareTargetGuarantees(previousGuarantees, proposedGuarantees) : [],
     };
   });
-  const changedTargets = targets.filter((target) => target.difference !== 0);
-  const unchangedTargets = targets.filter((target) => target.difference === 0);
+  const changedTargets = targets.filter((target) => target.difference !== 0 || target.guaranteeChanges.length > 0);
+  const unchangedTargets = targets.filter((target) => target.difference === 0 && !target.guaranteeChanges.length);
   const detailBefore = detailDifference(before?.primeTotale, targets.map((target) => target.before));
   const detailAfter = detailDifference(after?.primeTotale, targets.map((target) => target.after));
   const hasDetailDifference = Boolean(detailBefore || detailAfter);
   const targetHeading = !preview?.remorques.length ? "Détail par véhicule"
     : !preview.vehicules.length ? "Détail par remorque" : "Détail par véhicule et remorque";
   const notes = [
+    !automaticQuittance && "La quittance manuelle n’est pas modifiée.",
     preview?.primesManuelles && "Les primes saisies manuellement sont conservées.",
     preview?.assistanceInchangee && "Les dates et les primes d’assistance restent inchangées.",
     preview?.modifications.some((change) => change.champ === "CRM partagé" && change.apres === "Non")
@@ -174,7 +362,7 @@ export function ContractSettingsReviewDialog({
           )}
           {preview && !loading && !error && (
             <>
-              {(before || after) && (
+              {automaticQuittance && (before || after) && (
                 <section aria-labelledby="contract-settings-premium">
                   <h3 id="contract-settings-premium" className="mb-2 text-sm font-semibold">Impact sur la quittance d’assurance (DH)</h3>
                   <dl className="grid grid-cols-1 divide-y overflow-hidden rounded-md border bg-muted/25 text-sm sm:grid-cols-3 sm:divide-x sm:divide-y-0">
@@ -197,6 +385,7 @@ export function ContractSettingsReviewDialog({
                     <span aria-hidden="true" className="text-muted-foreground">→</span>
                     <span className="font-semibold tabular-nums"><span className="sr-only">Après : </span>{amount(after?.primeNette)}</span>
                   </div>
+                  <QuittanceComparison before={before} after={after} />
                 </section>
               )}
               {preview.modifications.length > 0 && (
@@ -222,13 +411,14 @@ export function ContractSettingsReviewDialog({
                 <section aria-labelledby="contract-settings-targets" className="space-y-2">
                   <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                     <h3 id="contract-settings-targets" className="text-sm font-semibold">{targetHeading} ({targets.length})</h3>
-                    <span className="text-xs text-muted-foreground">Montants TTC en DH</span>
+                    {automaticQuittance && <span className="text-xs text-muted-foreground">Montants TTC en DH</span>}
                   </div>
                   <TargetComparisonTable
-                    targets={changedTargets.length ? changedTargets : targets}
+                    targets={automaticQuittance && changedTargets.length ? changedTargets : targets}
                     reconciliation={hasDetailDifference ? { before: detailBefore, after: detailAfter } : undefined}
+                    showAmounts={automaticQuittance}
                   />
-                  {changedTargets.length > 0 && unchangedTargets.length > 0 && (
+                  {automaticQuittance && changedTargets.length > 0 && unchangedTargets.length > 0 && (
                     <details className="group">
                       <summary className="flex cursor-pointer list-none items-center gap-2 rounded-md py-2 text-sm font-medium focus-visible:outline focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
                         <ChevronRight className="size-4 shrink-0 text-muted-foreground group-open:rotate-90" aria-hidden="true" />

@@ -17,6 +17,7 @@ import { VehiculeSection } from "../components/VehiculeSection";
 import { ProductionFormSkeleton } from "../components/ProductionFormSkeleton";
 import { Field } from "../components/Field";
 import { ContractInfoSection } from "./ContractInfoSection";
+import { ContractSettingsReviewDialog } from "./ContractSettingsReviewDialog";
 import { FlotteTargetsSection } from "./FlotteTargetsSection";
 import { TariffGridSection } from "./TariffGridSection";
 import { VehicleExcelImportDialog } from "./VehicleExcelImportDialog";
@@ -565,6 +566,7 @@ export function ContratFormLayout({
         </Button>
       </div>
 
+      <ContractSettingsReviewDialog review={form.contractSettingsReview} />
       <CreationSuccessDialog
         open={Boolean(form.creationSuccess)}
         title="Contrat créé"

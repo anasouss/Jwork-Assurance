@@ -1184,6 +1184,18 @@ export type QuittancePreview = {
   }[];
 };
 
+export type DraftContractSettingsPreview = {
+  empreinte: string;
+  confirmationRequise: boolean;
+  modifications: { champ: string; avant: string | null; apres: string | null }[];
+  avant?: QuittancePreview | null;
+  apres?: QuittancePreview | null;
+  vehicules: string[];
+  remorques: string[];
+  primesManuelles: boolean;
+  assistanceInchangee: boolean;
+};
+
 export type DraftTariffRecalculation = {
   contratId: string;
   grilleActuelleId?: string | null;

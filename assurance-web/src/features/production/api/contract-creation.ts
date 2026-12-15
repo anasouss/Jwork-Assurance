@@ -3,6 +3,7 @@ import type {
   ApiResponse,
   ContratSummary,
   CreateContratRequest,
+  DraftContractSettingsPreview,
   DraftTariffRecalculation,
   QuittancePreview,
   VehicleImportPreview,
@@ -82,6 +83,20 @@ export const contractCreationApi = {
     return unwrap(await apiFetch<ApiResponse<ContratSummary>>(
       `/api/v1/contrats/drafts/${id}/grille-tarifaire/${grilleTarifaireId}`,
       { method: "PUT" }
+    ));
+  },
+
+  async previewDraftSettings(id: string, request: CreateContratRequest) {
+    return unwrap(await apiFetch<ApiResponse<DraftContractSettingsPreview>>(
+      `/api/v1/contrats/drafts/${id}/parametres/preview`,
+      { method: "POST", body: JSON.stringify(request) }
+    ));
+  },
+
+  async applyDraftSettings(id: string, request: CreateContratRequest, fingerprint: string) {
+    return unwrap(await apiFetch<ApiResponse<ContratSummary>>(
+      `/api/v1/contrats/drafts/${id}/parametres`,
+      { method: "PUT", headers: { "X-Preview-Fingerprint": fingerprint }, body: JSON.stringify(request) }
     ));
   },
 

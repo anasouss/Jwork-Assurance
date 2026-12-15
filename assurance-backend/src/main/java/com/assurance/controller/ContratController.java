@@ -332,6 +332,23 @@ public class ContratController {
         return ResponseEntity.ok(ApiResponse.success(contratService.updateDraft(TenantContext.getCurrentAgence(), id, request), "Brouillon enregistre"));
     }
 
+    @PostMapping("/drafts/{id}/parametres/preview")
+    @PreAuthorize("hasAnyAuthority('PERM_contrat:create', 'PERM_contrat:update', 'PERM_contrat:renew')")
+    public ApiResponse<com.assurance.dto.response.DraftContractSettingsPreview> previewDraftSettings(
+            @PathVariable Long id, @RequestBody CreateContratRequest request
+    ) {
+        return ApiResponse.success(contratService.previewDraftSettings(TenantContext.getCurrentAgence(), id, request));
+    }
+
+    @PutMapping("/drafts/{id}/parametres")
+    @PreAuthorize("hasAnyAuthority('PERM_contrat:create', 'PERM_contrat:update', 'PERM_contrat:renew')")
+    public ApiResponse<ContratResponse> applyDraftSettings(
+            @PathVariable Long id, @RequestHeader("X-Preview-Fingerprint") String fingerprint,
+            @RequestBody CreateContratRequest request
+    ) {
+        return ApiResponse.success(contratService.applyDraftSettings(TenantContext.getCurrentAgence(), id, request, fingerprint));
+    }
+
     @PutMapping("/drafts/{id}/grille-tarifaire/{grilleId}")
     @PreAuthorize("hasAnyAuthority('PERM_contrat:create', 'PERM_contrat:update', 'PERM_contrat:renew')")
     public ResponseEntity<ApiResponse<ContratResponse>> selectDraftTariffGrid(

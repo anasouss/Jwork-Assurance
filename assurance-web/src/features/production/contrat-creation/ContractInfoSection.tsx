@@ -282,9 +282,16 @@ export function ContractInfoSection({
             />
           </Field>
         ) : null}
-        {showGrille ? (
-          <Field label="Grille tarifaire">
-            <Select value={form.grilleTarifaireId} onValueChange={form.setGrilleTarifaireId}>
+        {showGrille || form.selectContractSettingsGrid ? (
+          <Field
+            label={form.selectContractSettingsGrid ? "Grille tarifaire cible" : "Grille tarifaire"}
+            required={form.selectContractSettingsGrid}
+            error={form.validationErrors.grilleTarifaireId}
+          >
+            <Select
+              value={form.grilleTarifaireId}
+              onValueChange={form.selectContractSettingsGrid ? form.setContractSettingsGridId : form.setGrilleTarifaireId}
+            >
               <SelectTrigger><SelectValue placeholder="Grille" /></SelectTrigger>
               <SelectContent>
                 {filteredGrilles.map((item) => <SelectItem key={item.id} value={item.id}>{item.libelle}</SelectItem>)}

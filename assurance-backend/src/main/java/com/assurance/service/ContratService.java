@@ -22,6 +22,7 @@ import com.assurance.dto.response.AssistanceContratResponse;
 import com.assurance.dto.response.AvenantDetailResponse;
 import com.assurance.dto.response.ClientResponse;
 import com.assurance.dto.response.ContratResponse;
+import com.assurance.dto.response.DraftContractSettingsPreview;
 import com.assurance.dto.response.QuittanceResponse;
 import com.assurance.dto.response.RecalculTarifsBrouillonResponse;
 import com.assurance.entity.*;
@@ -349,8 +350,330 @@ public class ContratService {
         if (isCorrectionAffaireNouvelle(contrat)) {
             return appliquerCorrectionAffaireNouvelle(contrat, request);
         }
+        if (contrat.getGaranties().stream().anyMatch(guarantee -> !Boolean.FALSE.equals(guarantee.getActif()))
+                && hasUnconfirmedDraftPricingChanges(contrat, request)) {
+            throw new BadRequestException("Enregistrez et confirmez les modifications tarifaires dans la section Contrat.");
+        }
         applyDraftRequest(contrat, request);
         return toResponse(contrat);
+    }
+
+    private boolean hasUnconfirmedDraftPricingChanges(Contrat contrat, CreateContratRequest request) {
+        return contrat.getTypeContrat() != request.getTypeContrat()
+                || !Objects.equals(contrat.getDateEffet(), request.getDateEffet())
+                || !Objects.equals(contrat.getDateEcheance(), request.getDateEcheance())
+                || !Objects.equals(contrat.getCompagnieAssurance() == null ? null : contrat.getCompagnieAssurance().getId(),
+                        request.getCompagnieAssuranceId())
+                || !Objects.equals(contrat.getConvention() == null ? null : contrat.getConvention().getId(), request.getConventionId())
+                || Boolean.TRUE.equals(contrat.getCrmPartage()) != Boolean.TRUE.equals(request.getCrmPartage())
+                || !Objects.equals(blankToNull(contrat.getCrmPartageValeur()), blankToNull(request.getCrmPartageValeur()))
+                || Boolean.TRUE.equals(contrat.getReductionSaharienne()) != Boolean.TRUE.equals(request.getReductionSaharienne())
+                || !sameAmount(contrat.getTauxRc(), request.getTauxRc());
+    }
+
+    @Transactional(readOnly = true)
+    public DraftContractSettingsPreview previewDraftSettings(
+            Long agenceId, Long contratId, CreateContratRequest request
+    ) {
+        return draftSettingsPlan(agenceId, contratId, request, false).preview();
+    }
+
+    @Transactional
+    public ContratResponse applyDraftSettings(Long agenceId, Long contratId, CreateContratRequest request, String fingerprint) {
+        DraftSettingsPlan plan = draftSettingsPlan(agenceId, contratId, request, true);
+        if (!Objects.equals(fingerprint, plan.preview().empreinte())) {
+            throw new BadRequestException("Le dossier ou les tarifs ont changé. Relancez la prévisualisation.");
+        }
+        Contrat contrat = plan.contrat();
+        ContratResponse before = toResponse(contrat);
+        return businessActivityRecorder.perform(() -> {
+            copyDraftSettings(plan.pricing(), contrat);
+            plan.vehicules().forEach((current, next) -> {
+                current.setDateEffet(next.getDateEffet());
+                current.setDateEcheance(next.getDateEcheance());
+                current.setCoefficientProrata(next.getCoefficientProrata());
+                current.setCrm(next.getCrm());
+            });
+            plan.remorques().forEach((current, next) -> {
+                current.setDateEffet(next.getDateEffet());
+                current.setDateEcheance(next.getDateEcheance());
+                current.setCoefficientProrata(next.getCoefficientProrata());
+            });
+            plan.garanties().forEach(this::applyTariffSnapshot);
+            contratRepository.flush();
+            return toResponse(contrat);
+        }, result -> ContractActivity.draftSaveCommand(before, result,
+                "Informations du contrat enregistrées", "CONTRACT_DETAILS_SAVED"));
+    }
+
+    private DraftSettingsPlan draftSettingsPlan(Long agenceId, Long contratId, CreateContratRequest request, boolean lock) {
+        Contrat contrat = resolveEditableContrat(agenceId, contratId, lock);
+        requireContractEditingPermission(contrat);
+        if (contrat.getStatut() != StatutContrat.DRAFT || request.getTypeContrat() != contrat.getTypeContrat()) {
+            throw new BadRequestException("Cette opération est réservée aux brouillons du même type.");
+        }
+        bindAgence(request, agenceId);
+        enforceRenewalPeriod(contrat, request);
+        validateConventionReglement(request);
+        ContractDates dates = resolveContractDates(request);
+        if (dates.dateEffet() == null || dates.dateEcheance() == null || dates.dateEcheance().isBefore(dates.dateEffet())) {
+            throw new BadRequestException("La période de couverture est invalide.");
+        }
+        Contrat pricing = new Contrat();
+        org.springframework.beans.BeanUtils.copyProperties(contrat, pricing, "vehicules", "remorques", "garanties");
+        applyDraftScalars(pricing, request);
+        pricing.setDateEffet(dates.dateEffet());
+        pricing.setDateEcheance(dates.dateEcheance());
+        pricing.setEcheance(dates.echeance());
+        validateModeSaisiePourTypeContrat(request, pricing.getModeSaisieGaranties(), pricing.getConvention());
+        boolean companyChanged = !sameEntity(contrat.getCompagnieAssurance(), pricing.getCompagnieAssurance());
+        boolean conventionChanged = !sameEntity(contrat.getConvention(), pricing.getConvention());
+        boolean gridChanged = !sameEntity(contrat.getGrilleTarifaire(), pricing.getGrilleTarifaire());
+        if (gridChanged && !companyChanged && !conventionChanged) {
+            throw new BadRequestException("Enregistrez le changement de grille séparément dans la section Grille tarifaire.");
+        }
+        if (pricing.getModeSaisieGaranties() == ModeSaisieGarantieContrat.AUTOMATIQUE_GRILLE
+                && (pricing.getGrilleTarifaire() == null || !Boolean.TRUE.equals(pricing.getGrilleTarifaire().getActif()))) {
+            throw new BadRequestException("Sélectionnez une grille tarifaire active.");
+        }
+        if (pricing.getCompagnieAssurance() == null
+                || (pricing.getGrilleTarifaire() != null
+                    && !sameEntity(pricing.getGrilleTarifaire().getCompagnieAssurance(), pricing.getCompagnieAssurance()))
+                || (pricing.getConvention() != null
+                    && !sameEntity(pricing.getConvention().getCompagnieAssurance(), pricing.getCompagnieAssurance()))) {
+            throw new BadRequestException("La compagnie, la convention et la grille tarifaire doivent être compatibles.");
+        }
+        List<AssistanceContrat> assistances = assistanceContratRepository.findByContratIdAndActifTrueOrderByCreatedAtDesc(contratId);
+        if (companyChanged && !assistances.isEmpty()) {
+            throw new BadRequestException("Le changement de compagnie nécessite de retirer les assistances liées au préalable.");
+        }
+        validateReductionSaharienne(pricing, true);
+        resolveContractBilling(pricing, request, false);
+
+        BigDecimal sharedCrm = null;
+        if (pricing.getTypeContrat() == TypeContrat.FLOTTE && Boolean.TRUE.equals(pricing.getCrmPartage())) {
+            try {
+                sharedCrm = new BigDecimal(pricing.getCrmPartageValeur());
+            } catch (IllegalArgumentException | NullPointerException ignored) {
+                // Validation below also handles a missing value.
+            }
+            if (sharedCrm == null || sharedCrm.signum() <= 0) {
+                throw new BadRequestException("Saisissez un CRM flotte supérieur à zéro.");
+            }
+        }
+        List<Vehicule> vehicles = activeVehiculesForView(contrat);
+        List<Remorque> trailers = activeRemorquesForView(contrat);
+        List<ContratGarantie> current = activeGarantiesForView(contrat).stream()
+                .sorted(Comparator.comparing(ContratGarantie::getId)).toList();
+        boolean periodChanged = !Objects.equals(contrat.getDateEffet(), pricing.getDateEffet())
+                || !Objects.equals(contrat.getDateEcheance(), pricing.getDateEcheance());
+        boolean usageChanged = !sameEntity(contrat.getUsage(), pricing.getUsage());
+        boolean recalculate = periodChanged || companyChanged || usageChanged || conventionChanged || gridChanged
+                || !sameAmount(contrat.getCoefficientSahara(), pricing.getCoefficientSahara())
+                || !sameAmount(contrat.getTauxRc(), pricing.getTauxRc())
+                || !Objects.equals(contrat.getReductionSaharienne(), pricing.getReductionSaharienne())
+                || !Objects.equals(contrat.getCrmPartage(), pricing.getCrmPartage())
+                || !Objects.equals(contrat.getCrmPartageValeur(), pricing.getCrmPartageValeur())
+                || contrat.getModeSaisieGaranties() != pricing.getModeSaisieGaranties();
+        if (usageChanged && !vehicles.isEmpty()) {
+            throw new BadRequestException("Le changement d’usage d’un véhicule enregistré doit être traité avec ses garanties.");
+        }
+
+        Map<Vehicule, Vehicule> nextVehicles = new LinkedHashMap<>();
+        for (Vehicule vehicle : vehicles) {
+            Vehicule next = new Vehicule();
+            org.springframework.beans.BeanUtils.copyProperties(vehicle, next);
+            next.setContrat(pricing);
+            if (periodChanged) {
+                next.setDateEffet(pricing.getDateEffet());
+                next.setDateEcheance(pricing.getDateEcheance());
+                next.setCoefficientProrata(null);
+            }
+            if (sharedCrm != null) {
+                next.setCrm(pricing.getCrmPartageValeur());
+                recalculate |= !Objects.equals(vehicle.getCrm(), next.getCrm());
+            }
+            nextVehicles.put(vehicle, next);
+        }
+        Map<Remorque, Remorque> nextTrailers = new LinkedHashMap<>();
+        for (Remorque trailer : trailers) {
+            Remorque next = new Remorque();
+            org.springframework.beans.BeanUtils.copyProperties(trailer, next);
+            next.setContrat(pricing);
+            if (periodChanged) {
+                next.setDateEffet(pricing.getDateEffet());
+                next.setDateEcheance(pricing.getDateEcheance());
+                next.setCoefficientProrata(null);
+            }
+            nextTrailers.put(trailer, next);
+        }
+        pricing.getVehicules().addAll(nextVehicles.values());
+        pricing.getRemorques().addAll(nextTrailers.values());
+        Map<Long, Vehicule> nextVehiclesById = new HashMap<>();
+        nextVehicles.values().forEach(vehicle -> nextVehiclesById.put(vehicle.getId(), vehicle));
+        Map<Long, Remorque> nextTrailersById = new HashMap<>();
+        nextTrailers.values().forEach(trailer -> nextTrailersById.put(trailer.getId(), trailer));
+        if (gridChanged && pricing.getGrilleTarifaire() != null) {
+            Set<Long> checkedUsages = new HashSet<>();
+            for (Vehicule vehicle : vehicles) {
+                validateDraftSettingsGridUsage(pricing, vehicle.getUsage(), vehicle.getImmatriculation(), checkedUsages);
+            }
+            for (Remorque trailer : trailers) {
+                validateDraftSettingsGridUsage(pricing, trailer.getUsage(), trailer.getImmatriculation(), checkedUsages);
+            }
+        }
+        Map<ContratGarantie, ContratGarantie> calculated = new LinkedHashMap<>();
+        Set<String> keys = new HashSet<>();
+        for (ContratGarantie existing : orderContratGarantiesByPrimeDependency(current)) {
+            String key = existing.getGarantie().getId() + ":" + garantieTargetKey(existing.getVehicule(), existing.getRemorque(), existing.getClient());
+            if (!keys.add(key)) {
+                throw new BadRequestException("Le dossier contient des garanties en double. Corrigez-les avant de modifier le contrat.");
+            }
+            Vehicule vehicle = existing.getVehicule() == null ? null : nextVehiclesById.get(existing.getVehicule().getId());
+            Remorque trailer = existing.getRemorque() == null ? null : nextTrailersById.get(existing.getRemorque().getId());
+            if ((existing.getVehicule() != null && vehicle == null) || (existing.getRemorque() != null && trailer == null)) {
+                throw new BadRequestException("Une garantie est liée à une cible inactive. Corrigez la garantie avant de modifier le contrat.");
+            }
+            ContratGarantie next = new ContratGarantie();
+            org.springframework.beans.BeanUtils.copyProperties(existing, next);
+            next.setContrat(pricing);
+            next.setVehicule(vehicle);
+            next.setRemorque(trailer);
+            if (recalculate && !Boolean.TRUE.equals(pricing.getSaisiePrimeNette())) {
+                try {
+                    var input = gridChanged ? tariffRecalculationInput(pricing, next)
+                            : toRenewalGarantieInput(existing, Map.of(), Map.of());
+                    if (Boolean.TRUE.equals(existing.getGarantie().getResponsabiliteCivile())) {
+                        input.setTaux(null);
+                    }
+                    next = buildCalculatedDraftGarantieForTarget(pricing, input, vehicle, trailer, new ArrayList<>(calculated.values()));
+                } catch (BadRequestException error) {
+                    throw new BadRequestException(tariffRecalculationTargetLabel(existing) + " : " + error.getMessage());
+                }
+            } else if (companyChanged) {
+                requireGuaranteeForContract(pricing, existing.getGarantie().getId());
+            }
+            calculated.put(existing, next);
+        }
+        var changes = draftSettingsChanges(contrat, pricing);
+        var before = calculateDraftQuittance(contrat, current, vehicles, trailers);
+        var after = calculateDraftQuittance(pricing, current.stream().map(calculated::get).toList(),
+                new ArrayList<>(nextVehicles.values()), new ArrayList<>(nextTrailers.values()));
+        boolean confirmation = (!vehicles.isEmpty() || !trailers.isEmpty() || !current.isEmpty())
+                && (recalculate || changes.stream().anyMatch(change -> !"Libellé du relevé".equals(change.champ())));
+        var displayed = new DraftContractSettingsPreview(null, confirmation, changes, before, after,
+                vehicles.stream().map(vehicle -> firstNonNull(vehicle.getImmatriculation(), "Sans immatriculation")).toList(),
+                trailers.stream().map(trailer -> firstNonNull(trailer.getImmatriculation(), "Sans immatriculation")).toList(),
+                Boolean.TRUE.equals(pricing.getSaisiePrimeNette()), !assistances.isEmpty());
+        var revisions = java.util.stream.Stream.of(List.of(contrat), vehicles, trailers, current, assistances)
+                .flatMap(Collection::stream).map(entity -> entity.getId() + ":" + entity.getUpdatedAt()).toList();
+        var preview = new DraftContractSettingsPreview(
+                previewFingerprint(List.of(displayed, revisions, request)), confirmation, changes, before, after,
+                displayed.vehicules(), displayed.remorques(), displayed.primesManuelles(), displayed.assistanceInchangee());
+        return new DraftSettingsPlan(contrat, pricing, nextVehicles, nextTrailers, calculated, preview);
+    }
+
+    private record DraftSettingsPlan(Contrat contrat, Contrat pricing, Map<Vehicule, Vehicule> vehicules,
+            Map<Remorque, Remorque> remorques, Map<ContratGarantie, ContratGarantie> garanties,
+            DraftContractSettingsPreview preview) {}
+
+    private void validateDraftSettingsGridUsage(Contrat pricing, Usage usage, String plate, Set<Long> checkedUsages) {
+        Long usageId = usage == null ? null : usage.getId();
+        if (usageId == null || (checkedUsages.add(usageId)
+                && ligneGrilleTarifaireRepository.findAccessibleOptions(pricing.getAgence().getId(), pricing.getGrilleTarifaire().getId(), usageId, null).isEmpty()
+                && formuleGarantiePersonneRepository.findAccessibleOptions(pricing.getAgence().getId(), pricing.getGrilleTarifaire().getId(), usageId, null).isEmpty())) {
+            throw new BadRequestException("Usage incompatible avec la grille cible : " + firstNonNull(plate, "sans immatriculation"));
+        }
+    }
+
+    private void copyDraftSettings(Contrat source, Contrat target) {
+        target.setCompagnieAssurance(source.getCompagnieAssurance());
+        target.setConvention(source.getConvention());
+        target.setGrilleTarifaire(source.getGrilleTarifaire());
+        target.setUsage(source.getUsage());
+        target.setNumeroPolice(source.getNumeroPolice());
+        target.setNumeroAttestation(source.getNumeroAttestation());
+        target.setDateEffet(source.getDateEffet());
+        target.setDateEcheance(source.getDateEcheance());
+        target.setEcheance(source.getEcheance());
+        target.setTypeRenouvellement(source.getTypeRenouvellement());
+        target.setModeTermeRenouvellement(source.getModeTermeRenouvellement());
+        target.setModeReglement(source.getModeReglement());
+        target.setNumeroBonCommande(source.getNumeroBonCommande());
+        target.setMontantBulletin(source.getMontantBulletin());
+        target.setPeriodicite(source.getPeriodicite());
+        target.setFractionnement(source.getFractionnement());
+        target.setTauxRc(source.getTauxRc());
+        target.setReductionSaharienne(source.getReductionSaharienne());
+        target.setCoefficientSahara(source.getCoefficientSahara());
+        target.setJustificatifSahara(source.getJustificatifSahara());
+        target.setCrmPartage(source.getCrmPartage());
+        target.setCrmPartageValeur(source.getCrmPartageValeur());
+        target.setModeSaisieGaranties(source.getModeSaisieGaranties());
+        target.setSaisiePrimeNette(source.getSaisiePrimeNette());
+        target.setTypePayeurPrime(source.getTypePayeurPrime());
+        target.setPayeurPrime(source.getPayeurPrime());
+        target.setGroupeFacturation(source.getGroupeFacturation());
+        target.setModeFacturation(source.getModeFacturation());
+        target.setLibelleReleve(source.getLibelleReleve());
+    }
+
+    private List<DraftContractSettingsPreview.Modification> draftSettingsChanges(Contrat before, Contrat after) {
+        var changes = new ArrayList<DraftContractSettingsPreview.Modification>();
+        addSettingsChange(changes, "Compagnie", before.getCompagnieAssurance() == null ? null : before.getCompagnieAssurance().getNom(),
+                after.getCompagnieAssurance() == null ? null : after.getCompagnieAssurance().getNom());
+        addSettingsChange(changes, "Convention", before.getConvention() == null ? null : before.getConvention().getIntitule(),
+                after.getConvention() == null ? null : after.getConvention().getIntitule());
+        addSettingsChange(changes, "Grille tarifaire", before.getGrilleTarifaire() == null ? null : before.getGrilleTarifaire().getLibelle(),
+                after.getGrilleTarifaire() == null ? null : after.getGrilleTarifaire().getLibelle());
+        addSettingsChange(changes, "Usage", before.getUsage() == null ? null : before.getUsage().getCode(),
+                after.getUsage() == null ? null : after.getUsage().getCode());
+        addSettingsChange(changes, "N° police", before.getNumeroPolice(), after.getNumeroPolice());
+        addSettingsChange(changes, "N° attestation", before.getNumeroAttestation(), after.getNumeroAttestation());
+        addSettingsChange(changes, "Date d’effet", before.getDateEffet(), after.getDateEffet());
+        addSettingsChange(changes, "Date d’échéance", before.getDateEcheance(), after.getDateEcheance());
+        addSettingsChange(changes, "Échéance", before.getEcheance(), after.getEcheance());
+        addSettingsChange(changes, "Type de contrat", before.getTypeRenouvellement(), after.getTypeRenouvellement());
+        addSettingsChange(changes, "Terme de renouvellement", before.getModeTermeRenouvellement(), after.getModeTermeRenouvellement());
+        addSettingsChange(changes, "Nombre de périodes", before.getPeriodicite(), after.getPeriodicite());
+        addSettingsChange(changes, "Fractionnement", before.getFractionnement(), after.getFractionnement());
+        addSettingsChange(changes, "CRM partagé", before.getCrmPartage(), after.getCrmPartage());
+        addSettingsChange(changes, "CRM flotte", before.getCrmPartageValeur(), after.getCrmPartageValeur());
+        addSettingsChange(changes, "Taux RC", before.getTauxRc(), after.getTauxRc());
+        addSettingsChange(changes, "Réduction saharienne", before.getReductionSaharienne(), after.getReductionSaharienne());
+        addSettingsChange(changes, "Coefficient Sahara", before.getCoefficientSahara(), after.getCoefficientSahara());
+        addSettingsChange(changes, "Justificatif Sahara", before.getJustificatifSahara(), after.getJustificatifSahara());
+        addSettingsChange(changes, "Saisie prime nette", before.getSaisiePrimeNette(), after.getSaisiePrimeNette());
+        addSettingsChange(changes, "Type de payeur", before.getTypePayeurPrime(), after.getTypePayeurPrime());
+        addSettingsChange(changes, "Payeur", before.getPayeurPrime() == null ? null : before.getPayeurPrime().getNomAffichage(),
+                after.getPayeurPrime() == null ? null : after.getPayeurPrime().getNomAffichage());
+        addSettingsChange(changes, "Groupe de facturation", before.getGroupeFacturation() == null ? null : before.getGroupeFacturation().getLibelle(),
+                after.getGroupeFacturation() == null ? null : after.getGroupeFacturation().getLibelle());
+        addSettingsChange(changes, "Mode de facturation", before.getModeFacturation(), after.getModeFacturation());
+        addSettingsChange(changes, "Mode de règlement", before.getModeReglement(), after.getModeReglement());
+        addSettingsChange(changes, "N° bon de commande", before.getNumeroBonCommande(), after.getNumeroBonCommande());
+        addSettingsChange(changes, "Montant du bulletin", before.getMontantBulletin(), after.getMontantBulletin());
+        addSettingsChange(changes, "Libellé du relevé", before.getLibelleReleve(), after.getLibelleReleve());
+        return changes;
+    }
+
+    private void addSettingsChange(List<DraftContractSettingsPreview.Modification> changes,
+            String label, Object before, Object after) {
+        if (before instanceof BigDecimal oldValue && after instanceof BigDecimal newValue
+                ? !sameAmount(oldValue, newValue) : !Objects.equals(before, after)) {
+            changes.add(new DraftContractSettingsPreview.Modification(
+                    label, settingsDisplayValue(before), settingsDisplayValue(after)));
+        }
+    }
+
+    private String settingsDisplayValue(Object value) {
+        if (value instanceof Boolean checked) {
+            return checked ? "Oui" : "Non";
+        }
+        if (value instanceof LocalDate date) {
+            return date.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+        }
+        return value == null ? null : value.toString();
     }
 
     static boolean requiresDraftTariffGridPreview(Contrat contrat) {
@@ -729,9 +1052,13 @@ public class ContratService {
                 .flatMap(Collection::stream).toList()) {
             revisions.add(org.hibernate.Hibernate.getClass(entity).getName() + ":" + entity.getId() + ":" + entity.getUpdatedAt());
         }
+        return previewFingerprint(List.of(response, revisions));
+    }
+
+    private String previewFingerprint(Object value) {
         try {
             return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
-                    .digest(objectMapper.writeValueAsBytes(List.of(response, revisions))));
+                    .digest(objectMapper.writeValueAsBytes(value)));
         } catch (java.io.IOException | java.security.NoSuchAlgorithmException error) {
             throw new IllegalStateException("Empreinte de previsualisation indisponible", error);
         }
@@ -2137,7 +2464,8 @@ public class ContratService {
         vehicule.setDateExpirationCarteGrise(input.getDateExpirationCarteGrise());
         vehicule.setDateEffet(contrat.getDateEffet());
         vehicule.setDateEcheance(contrat.getDateEcheance());
-        vehicule.setCrm(input.getCrm());
+        vehicule.setCrm(contrat.getTypeContrat() == TypeContrat.FLOTTE && Boolean.TRUE.equals(contrat.getCrmPartage())
+                ? contrat.getCrmPartageValeur() : input.getCrm());
         vehicule.setNumeroAttestation(input.getNumeroAttestation());
         vehicule.setRemorque(input.getRemorque() == null ? false : input.getRemorque());
         vehicule.setNumeroRemorque(Boolean.TRUE.equals(input.getRemorque()) ? blankToNull(input.getNumeroRemorque()) : null);
@@ -2328,6 +2656,11 @@ public class ContratService {
     }
 
     private void applyContractBilling(Contrat contrat, CreateContratRequest request, boolean finalMode) {
+        resolveContractBilling(contrat, request, finalMode);
+        contratRepository.save(contrat);
+    }
+
+    private void resolveContractBilling(Contrat contrat, CreateContratRequest request, boolean finalMode) {
         Client souscripteur = contrat.getClients().stream()
                 .filter(link -> link.getRole() == com.assurance.enums.RoleClientContrat.SOUSCRIPTEUR)
                 .map(ContratClient::getClient)
@@ -2346,7 +2679,6 @@ public class ContratService {
             contrat.setPayeurPrime(souscripteur);
             contrat.setGroupeFacturation(null);
             contrat.setModeFacturation(ModeFacturationContrat.DIRECTE);
-            contratRepository.save(contrat);
             return;
         }
 
@@ -2423,7 +2755,6 @@ public class ContratService {
         contrat.setPayeurPrime(payeur);
         contrat.setGroupeFacturation(groupe);
         contrat.setModeFacturation(modeFacturation);
-        contratRepository.save(contrat);
     }
 
     private Client requireBillingClient(Contrat contrat, Long clientId) {

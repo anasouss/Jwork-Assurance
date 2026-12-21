@@ -631,6 +631,8 @@ public class DevisPdfService {
                 .filter(code -> !"ASSISTANCE".equals(code))
                 .filter(code -> usages.stream().anyMatch(usage -> !franchiseFor(usage, code, garanties).isBlank()))
                 .toList();
+        usages.removeIf(usage -> codesWithFranchise.stream()
+                .noneMatch(code -> !franchiseFor(usage, code, garanties).isBlank()));
         if (usages.isEmpty() || codesWithFranchise.isEmpty()) {
             return false;
         }

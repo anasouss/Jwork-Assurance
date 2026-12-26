@@ -112,6 +112,8 @@ export function TargetGuaranteesTable({
   layout: "tariff" | "particulier";
   primeColumnLabel: string;
 }) {
+  const automaticPricing = pricingMode === "AUTOMATIQUE_GRILLE";
+  const primeInputEnabled = pricingMode === "MANUELLE_AVEC_PRIME_NETTE";
   const matchesPersonne = (item: GarantieInput) => samePersonneGuaranteeTarget(item, target, layout === "particulier");
   const update = (garantieId: string, patch: Partial<GarantieInput>) => {
     const personne = personneGaranties.some((garantie) => garantie.id === garantieId);
@@ -123,12 +125,10 @@ export function TargetGuaranteesTable({
     const selectedLine = garantie
       ? selectedLineFor(matchingLines(lignes, garantie, target), updatedItem)
       : undefined;
-    if (!garantie || guaranteeReadyForCalculation(garantie, target, selectedLine, updatedItem, primeInputEnabled)) {
+    if (!garantie || guaranteeReadyForCalculation(garantie, target, selectedLine, updatedItem, primeInputEnabled, automaticPricing)) {
       onRequestCalculation?.(target, garantieId, next);
     }
   };
-  const automaticPricing = pricingMode === "AUTOMATIQUE_GRILLE";
-  const primeInputEnabled = pricingMode === "MANUELLE_AVEC_PRIME_NETTE";
 
   const toggle = (garantie: ReferenceOption, checked: boolean) => {
     if (garantie.responsabiliteCivile) {
@@ -137,7 +137,7 @@ export function TargetGuaranteesTable({
     const lineOptions = automaticPricing ? matchingLines(lignes, garantie, target) : [];
     const selectedLine = selectedLineFor(lineOptions);
     if (checked) {
-      const warning = valueWarning(garantie, target, selectedLine);
+      const warning = valueWarning(garantie, target, selectedLine, undefined, automaticPricing);
       if (warning) {
         toast.error(warning);
         return;
@@ -153,7 +153,7 @@ export function TargetGuaranteesTable({
       ? [...baseSelection, nextItem]
       : selected.filter((item) => !(item.garantieId === garantie.id && sameTarget(item, target)));
     setSelected(next);
-    if (!checked || guaranteeReadyForCalculation(garantie, target, selectedLine, nextItem, primeInputEnabled)) {
+    if (!checked || guaranteeReadyForCalculation(garantie, target, selectedLine, nextItem, primeInputEnabled, automaticPricing)) {
       onRequestCalculation?.(target, garantie.id, next);
     }
   };
@@ -234,11 +234,11 @@ export function TargetGuaranteesTable({
               const hasLine = isRc || lineOptions.length > 0;
               const disabled = guaranteeLocked || isRc || (automaticPricing && (!grilleSelected || !hasLine));
               const editable = checked && !isRc && !guaranteeLocked;
-              const warning = checked ? valueWarning(garantie, target, selectedLine, item) : "";
+              const warning = checked ? valueWarning(garantie, target, selectedLine, item, automaticPricing) : "";
               const sourceOptions = target.kind === "vehicule" ? selectableTargetValueSources(garantie, target, selectedLine) : [];
               const selectedSource = target.kind === "vehicule" ? selectedTargetValueSource(garantie, item, target, selectedLine) : "";
               const manualValue = selectedSource === "MANUEL" && lineMode(selectedLine) !== "CAPITAL";
-              const displayCapital = targetGuaranteeCapitalValue(garantie, selectedLine, target, item);
+              const displayCapital = targetGuaranteeCapitalValue(garantie, selectedLine, target, item, automaticPricing);
               const previewLine = previewGuaranteeLine(preview, garantie, target, item);
               const calculatedPrime = previewLine?.primeNette;
               const rowCalculating = checked && Boolean(previewing) && Boolean(dirtyCalculationKeys?.includes(guaranteeCalculationKey(target, garantie.id)));
@@ -599,7 +599,7 @@ function selectedLineFor(lines: ReferenceOption[], item?: GarantieInput) {
 function targetLineSelectionPatch(garantie: ReferenceOption, line: ReferenceOption | undefined, target?: Target, pricingMode: PricingMode = "AUTOMATIQUE_GRILLE"): Partial<GarantieInput> {
   const manualPricing = pricingMode !== "AUTOMATIQUE_GRILLE";
   const mode = lineMode(line) || String(garantie.modeParDefaut ?? "TAUX");
-  const source = mode === "CAPITAL"
+  const source = mode === "CAPITAL" || (!manualPricing && target && usesTrailerInsuredValue(garantie, target, line))
     ? "AUCUNE"
     : target ? defaultTargetSource(garantie, target, line) : defaultSource(garantie);
   return {
@@ -619,9 +619,19 @@ function lineMode(line?: ReferenceOption) {
   return String(line?.modeTarification ?? "").toUpperCase();
 }
 
-function targetGuaranteeCapitalValue(garantie: ReferenceOption, line: ReferenceOption | undefined, target: Target, item?: GarantieInput) {
+function usesTrailerInsuredValue(garantie: ReferenceOption, target: Target, line?: ReferenceOption) {
+  return target.kind === "remorque"
+    && !garantie.responsabiliteCivile
+    && Boolean(garantie.avecCapital)
+    && (lineMode(line) || String(garantie.modeParDefaut ?? "TAUX")) === "TAUX";
+}
+
+function targetGuaranteeCapitalValue(garantie: ReferenceOption, line: ReferenceOption | undefined, target: Target, item?: GarantieInput, automaticPricing = false) {
   if (lineMode(line) === "CAPITAL") {
     return toNumber(line?.capital);
+  }
+  if (target.kind === "remorque" && automaticPricing && usesTrailerInsuredValue(garantie, target, line)) {
+    return target.valeurAssuree;
   }
   if (defaultSource(garantie) === "MANUEL") {
     return item?.valeurAssuree ?? item?.capital;
@@ -641,6 +651,7 @@ function guaranteeReadyForCalculation(
   line: ReferenceOption | undefined,
   item: GarantieInput | undefined,
   requireManualPrime: boolean,
+  automaticPricing: boolean,
 ) {
   if (!item) {
     return false;
@@ -653,7 +664,10 @@ function guaranteeReadyForCalculation(
   if (sourceRequired && source === "AUCUNE") {
     return false;
   }
-  if (garantie.avecCapital && targetGuaranteeCapitalValue(garantie, line, target, item) == null) {
+  if (automaticPricing && target.kind === "remorque" && usesTrailerInsuredValue(garantie, target, line)) {
+    return Number(target.valeurAssuree) > 0;
+  }
+  if (garantie.avecCapital && targetGuaranteeCapitalValue(garantie, line, target, item, automaticPricing) == null) {
     return false;
   }
   if (requireManualPrime && item.prime == null) {
@@ -722,10 +736,7 @@ function matchingPersonneFormules(formules: ReferenceOption[], garantie: Referen
     );
 }
 
-function valueWarning(garantie: ReferenceOption, target?: Target, line?: ReferenceOption, item?: GarantieInput) {
-  if (!target) {
-    return "";
-  }
+function valueWarning(garantie: ReferenceOption, target: Target, line?: ReferenceOption, item?: GarantieInput, automaticPricing = false) {
   if (target.kind === "vehicule") {
     if (lineMode(line) === "CAPITAL" || defaultSource(garantie) === "MANUEL") {
       return validateValeurVenale(target) ?? "";
@@ -762,8 +773,10 @@ function valueWarning(garantie: ReferenceOption, target?: Target, line?: Referen
       return valeurVenaleError;
     }
   }
-  if (target.kind === "remorque" && garantie.avecCapital && !target.valeurAssuree) {
-    return "Valeur remorque requise";
+  if (target.kind === "remorque" && !garantie.responsabiliteCivile
+      && (automaticPricing ? usesTrailerInsuredValue(garantie, target, line) : garantie.avecCapital)
+      && !(Number(target.valeurAssuree) > 0)) {
+    return "Valeur assurée de la remorque requise";
   }
   return "";
 }

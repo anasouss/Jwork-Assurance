@@ -15,6 +15,7 @@ import com.assurance.entity.Remorque;
 import com.assurance.entity.Usage;
 import com.assurance.entity.Vehicule;
 import com.assurance.enums.ModeTarificationGarantie;
+import com.assurance.enums.SourceValeurGarantie;
 import com.assurance.enums.TypeGarantie;
 import com.assurance.enums.TypeContrat;
 import com.assurance.enums.StatutContrat;
@@ -36,6 +37,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -76,6 +78,50 @@ class ContratTariffRecalculationTest {
         var previous = line(4L);
         previous.setActif(false);
         saved.setLigneGrilleTarifaire(previous);
+    }
+
+    @Test
+    void pricesTrailerFromItsCurrentInsuredValueAndGridInsteadOfTheLegacySnapshot() {
+        contrat.setModeSaisieGaranties(ModeSaisieGarantieContrat.AUTOMATIQUE_GRILLE);
+        garantie.setCode("DV");
+        garantie.setModesAutorises(Set.of(ModeTarificationGarantie.TAUX));
+        garantie.setSourcesValeurAutorisees(Set.of(SourceValeurGarantie.NEUF, SourceValeurGarantie.VENALE));
+        garantie.setAvecCapital(true);
+        garantie.setAvecFranchise(true);
+        garantie.setAvecFranchiseMinimale(true);
+        var remorque = Remorque.builder().immatriculation("8851-07").ptc("32")
+                .valeurAssuree(new BigDecimal("450000")).build();
+        var gridLine = line(437L);
+        gridLine.setTaux(new BigDecimal("0.1"));
+        gridLine.setTauxFranchise(new BigDecimal("3"));
+        gridLine.setFranchiseMinimale(new BigDecimal("1000"));
+        var input = new CreateContratRequest.GarantieInput();
+        input.setValeurAssuree(new BigDecimal("900000"));
+        input.setValeurVenale(input.getValeurAssuree());
+        input.setTaux(new BigDecimal("0.01"));
+        input.setPrime(new BigDecimal("90"));
+        input.setTauxFranchise(BigDecimal.ZERO);
+        input.setFranchiseMinimale(BigDecimal.ZERO);
+        ReflectionTestUtils.setField(service, "calculGarantieService",
+                new CalculGarantieService(null, null, null, null, null, null));
+
+        for (String legacySource : List.of("MANUEL", "VENALE")) {
+            input.setSourceValeurSelectionnee(legacySource);
+            SourceValeurGarantie source = ReflectionTestUtils.invokeMethod(service, "resolveSourceValeurSelectionnee",
+                    contrat, garantie, input, ModeTarificationGarantie.TAUX, remorque);
+            assertThat(source).isEqualTo(SourceValeurGarantie.AUCUNE);
+            Object amounts = ReflectionTestUtils.invokeMethod(service, "resolveGarantieMontants", contrat, input,
+                    garantie, gridLine, null, remorque, null, usage, ModeTarificationGarantie.TAUX, source, null, List.of());
+            ReflectionTestUtils.invokeMethod(service, "validateGarantieConfiguration", contrat, garantie, input,
+                    ModeTarificationGarantie.TAUX, source, null, gridLine, amounts, remorque);
+
+            assertThat(ReflectionTestUtils.<BigDecimal>invokeMethod(amounts, "capital")).isEqualByComparingTo("450000");
+            assertThat(ReflectionTestUtils.<BigDecimal>invokeMethod(amounts, "valeurVenale")).isNull();
+            assertThat(ReflectionTestUtils.<BigDecimal>invokeMethod(amounts, "taux")).isEqualByComparingTo("0.1");
+            assertThat(ReflectionTestUtils.<BigDecimal>invokeMethod(amounts, "prime")).isEqualByComparingTo("450");
+            assertThat(ReflectionTestUtils.<BigDecimal>invokeMethod(amounts, "tauxFranchise")).isEqualByComparingTo("3");
+            assertThat(ReflectionTestUtils.<BigDecimal>invokeMethod(amounts, "franchiseMinimale")).isEqualByComparingTo("1000");
+        }
     }
 
     @Test

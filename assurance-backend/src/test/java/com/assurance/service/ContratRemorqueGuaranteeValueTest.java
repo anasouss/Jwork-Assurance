@@ -43,7 +43,7 @@ class ContratRemorqueGuaranteeValueTest {
 
     @ParameterizedTest
     @EnumSource(value = SourceValeurGarantie.class, names = {"VENALE", "NEUF", "GLACE"})
-    void usesTrailerInsuredValueForTheConfiguredSource(SourceValeurGarantie source) {
+    void usesTrailerInsuredValueRegardlessOfTheConfiguredVehicleSource(SourceValeurGarantie source) {
         Contrat contrat = contract();
         Garantie garantie = guarantee(source);
         var input = new CreateContratRequest.GarantieInput();
@@ -54,14 +54,17 @@ class ContratRemorqueGuaranteeValueTest {
         when(calculGarantieService.calculerPrimeLigne(eq(ligne), eq(ModeTarificationGarantie.TAUX),
                 any(BigDecimal.class), eq(BigDecimal.ONE), eq(true))).thenReturn(new BigDecimal("207.00"));
 
-        Object montants = resolve(contrat, garantie, input, ligne, null, remorque, source);
+        SourceValeurGarantie selected = ReflectionTestUtils.invokeMethod(service, "resolveSourceValeurSelectionnee",
+                contrat, garantie, input, ModeTarificationGarantie.TAUX, remorque);
+        assertThat(selected).isEqualTo(SourceValeurGarantie.AUCUNE);
+        Object montants = resolve(contrat, garantie, input, ligne, null, remorque, selected);
 
         BigDecimal capital = ReflectionTestUtils.invokeMethod(montants, "capital");
         assertThat(capital).isEqualByComparingTo("900000");
         verify(calculGarantieService).calculerPrimeLigne(ligne, ModeTarificationGarantie.TAUX,
                 new BigDecimal("900000"), BigDecimal.ONE, true);
         ReflectionTestUtils.invokeMethod(service, "validateGarantieConfiguration", contrat, garantie, input,
-                ModeTarificationGarantie.TAUX, source, null, ligne, montants, remorque);
+                ModeTarificationGarantie.TAUX, selected, null, ligne, montants, remorque);
     }
 
     @Test
@@ -70,7 +73,7 @@ class ContratRemorqueGuaranteeValueTest {
                 new CreateContratRequest.GarantieInput(), new LigneGrilleTarifaire(), null,
                 new Remorque(), SourceValeurGarantie.VENALE))
                 .isInstanceOf(BadRequestException.class)
-                .hasMessageContaining("valeur assuree pour la remorque");
+                .hasMessageContaining("une valeur assurée supérieure à zéro");
     }
 
     @ParameterizedTest
@@ -87,8 +90,8 @@ class ContratRemorqueGuaranteeValueTest {
         var remorque = Remorque.builder().valeurAssuree(new BigDecimal("900000")).build();
 
         SourceValeurGarantie source = ReflectionTestUtils.invokeMethod(service, "resolveSourceValeurSelectionnee",
-                garantie, input, ModeTarificationGarantie.TAUX, remorque);
-        assertThat(source).isEqualTo(SourceValeurGarantie.MANUEL);
+                contrat, garantie, input, ModeTarificationGarantie.TAUX, remorque);
+        assertThat(source).isEqualTo(SourceValeurGarantie.AUCUNE);
         Object montants = resolve(contrat, garantie, input, ligne, null, remorque, source);
         BigDecimal capital = ReflectionTestUtils.invokeMethod(montants, "capital");
         assertThat(capital).isEqualByComparingTo("900000");
@@ -97,21 +100,23 @@ class ContratRemorqueGuaranteeValueTest {
     }
 
     @Test
-    void trailerInsuredValueDoesNotAuthorizeAnArbitraryManualCapital() {
+    void automaticTrailerPricingIgnoresAnArbitraryManualCapital() {
         Contrat contrat = contract();
         Garantie garantie = guarantee(SourceValeurGarantie.VENALE);
         garantie.setSaisieManuelleAutorisee(false);
         var input = new CreateContratRequest.GarantieInput();
         input.setCapital(new BigDecimal("1"));
+        input.setSourceValeurSelectionnee("MANUEL");
         var ligne = new LigneGrilleTarifaire();
         var remorque = Remorque.builder().valeurAssuree(new BigDecimal("900000")).build();
-        Object montants = resolve(contrat, garantie, input, ligne, null, remorque, SourceValeurGarantie.MANUEL);
+        SourceValeurGarantie source = ReflectionTestUtils.invokeMethod(service, "resolveSourceValeurSelectionnee",
+                contrat, garantie, input, ModeTarificationGarantie.TAUX, remorque);
+        Object montants = resolve(contrat, garantie, input, ligne, null, remorque, source);
 
-        assertThatThrownBy(() -> ReflectionTestUtils.invokeMethod(service, "validateGarantieConfiguration",
-                contrat, garantie, input, ModeTarificationGarantie.TAUX, SourceValeurGarantie.MANUEL,
-                null, ligne, montants, remorque))
-                .isInstanceOf(BadRequestException.class)
-                .hasMessageContaining("saisie manuelle n'est pas autorisee");
+        assertThat(source).isEqualTo(SourceValeurGarantie.AUCUNE);
+        assertThat(ReflectionTestUtils.<BigDecimal>invokeMethod(montants, "capital")).isEqualByComparingTo("900000");
+        ReflectionTestUtils.invokeMethod(service, "validateGarantieConfiguration", contrat, garantie, input,
+                ModeTarificationGarantie.TAUX, source, null, ligne, montants, remorque);
     }
 
     @Test
@@ -122,7 +127,7 @@ class ContratRemorqueGuaranteeValueTest {
         input.setSourceValeurSelectionnee("AUCUNE");
         var ligne = new LigneGrilleTarifaire();
         SourceValeurGarantie source = ReflectionTestUtils.invokeMethod(service, "resolveSourceValeurSelectionnee",
-                garantie, input, ModeTarificationGarantie.TAUX, null);
+                contrat, garantie, input, ModeTarificationGarantie.TAUX, null);
         assertThat(source).isEqualTo(SourceValeurGarantie.AUCUNE);
         Object montants = resolve(contrat, garantie, input, ligne, new Vehicule(), null, source);
 
@@ -133,10 +138,13 @@ class ContratRemorqueGuaranteeValueTest {
     }
 
     @Test
-    void preservesPreviouslyRecordedSourceValue() {
+    void preservesPreviouslyRecordedSourceValueWhenPricingIsManual() {
+        Contrat contrat = contract();
+        contrat.setModeSaisieGaranties(ModeSaisieGarantieContrat.MANUELLE_AVEC_PRIME_NETTE);
+        contrat.setSaisiePrimeNette(true);
         var input = new CreateContratRequest.GarantieInput();
         input.setValeurVenale(new BigDecimal("800000"));
-        Object montants = resolve(contract(), guarantee(SourceValeurGarantie.VENALE), input,
+        Object montants = resolve(contrat, guarantee(SourceValeurGarantie.VENALE), input,
                 new LigneGrilleTarifaire(), null,
                 Remorque.builder().valeurAssuree(new BigDecimal("900000")).build(), SourceValeurGarantie.VENALE);
 

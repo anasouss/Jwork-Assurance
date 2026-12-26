@@ -761,34 +761,36 @@ public class ContratService {
         }
         contrat.setNombreVehicules(Math.max(contrat.getNombreVehicules() == null ? 0 : contrat.getNombreVehicules(), index + 1));
         contratRepository.save(contrat);
-        recalculateAutomaticVehicleGuarantees(contrat, vehicule);
+        recalculateAutomaticTargetGuarantees(contrat, vehicule, null);
         auditEventService.recordContractVehicleSaved(contrat.getAgence().getId(), vehicule, created);
         return toResponse(contrat);
     }
 
-    private void recalculateAutomaticVehicleGuarantees(Contrat contrat, Vehicule vehicule) {
+    private void recalculateAutomaticTargetGuarantees(Contrat contrat, Vehicule vehicule, Remorque remorque) {
         if (contrat.getModeSaisieGaranties() != ModeSaisieGarantieContrat.AUTOMATIQUE_GRILLE) {
             return;
         }
 
         List<ContratGarantie> allGuarantees = activeGarantiesForView(contrat);
-        List<ContratGarantie> vehicleGuarantees = allGuarantees.stream()
-                .filter(item -> item.getVehicule() != null && Objects.equals(item.getVehicule().getId(), vehicule.getId()))
+        List<ContratGarantie> targetGuarantees = allGuarantees.stream()
+                .filter(item -> !Boolean.FALSE.equals(item.getActif()))
+                .filter(item -> vehicule != null ? sameEntity(vehicule, item.getVehicule())
+                        : sameEntity(remorque, item.getRemorque()))
                 .toList();
-        if (vehicleGuarantees.isEmpty()) {
+        if (targetGuarantees.isEmpty()) {
             return;
         }
 
         List<ContratGarantie> calculationContext = new ArrayList<>(allGuarantees.stream()
-                .filter(item -> item.getVehicule() == null || !Objects.equals(item.getVehicule().getId(), vehicule.getId()))
+                .filter(item -> !targetGuarantees.contains(item))
                 .toList());
-        for (ContratGarantie existing : orderContratGarantiesByPrimeDependency(vehicleGuarantees)) {
+        for (ContratGarantie existing : orderContratGarantiesByPrimeDependency(targetGuarantees)) {
             CreateContratRequest.GarantieInput input = tariffRecalculationInput(contrat, existing);
             ContratGarantie recalculated = buildCalculatedDraftGarantieForTarget(
                     contrat,
                     input,
                     vehicule,
-                    null,
+                    remorque,
                     calculationContext
             );
             applyTariffSnapshot(existing, recalculated);
@@ -866,6 +868,7 @@ public class ContratService {
         }
         contrat.setNombreRemorques(Math.max(contrat.getNombreRemorques() == null ? 0 : contrat.getNombreRemorques(), index + 1));
         contratRepository.save(contrat);
+        recalculateAutomaticTargetGuarantees(contrat, null, remorque);
         auditEventService.recordContractTrailerSaved(contrat.getAgence().getId(), remorque, created);
         return toResponse(contrat);
     }
@@ -1462,7 +1465,7 @@ public class ContratService {
             Usage usageCible = resolveUsageCible(contrat, vehicule, remorque);
             LigneGrilleTarifaire ligneGrilleTarifaire = resolveLigneGrilleTarifaire(contrat, garantie, input, usageCible, vehicule, remorque);
             ModeTarificationGarantie modeSelectionne = resolveModeSelectionne(garantie, ligneGrilleTarifaire, input);
-            SourceValeurGarantie sourceValeurSelectionnee = resolveSourceValeurSelectionnee(garantie, input, modeSelectionne, remorque);
+            SourceValeurGarantie sourceValeurSelectionnee = resolveSourceValeurSelectionnee(contrat, garantie, input, modeSelectionne, remorque);
             FormuleGarantiePersonne formuleGarantiePersonne = resolveFormuleGarantiePersonne(input.getFormuleGarantiePersonneId(), contrat, garantie, usageCible);
             GarantieMontants montants = resolveGarantieMontants(contrat, input, garantie, ligneGrilleTarifaire, vehicule, remorque, client, usageCible, modeSelectionne, sourceValeurSelectionnee, formuleGarantiePersonne, garantiesCreees);
             validateGarantieTarget(garantie, vehicule, remorque, client);
@@ -2925,7 +2928,7 @@ public class ContratService {
             Usage usageCible = resolveUsageCible(contrat, vehicule, remorque);
             LigneGrilleTarifaire ligneGrilleTarifaire = resolveLigneGrilleTarifaire(contrat, garantie, input, usageCible, vehicule, remorque);
             ModeTarificationGarantie modeSelectionne = resolveModeSelectionne(garantie, ligneGrilleTarifaire, input);
-            SourceValeurGarantie sourceValeurSelectionnee = resolveSourceValeurSelectionnee(garantie, input, modeSelectionne, remorque);
+            SourceValeurGarantie sourceValeurSelectionnee = resolveSourceValeurSelectionnee(linePricing, garantie, input, modeSelectionne, remorque);
             FormuleGarantiePersonne formuleGarantiePersonne = resolveFormuleGarantiePersonne(input.getFormuleGarantiePersonneId(), contrat, garantie, usageCible);
             GarantieMontants montants = resolveGarantieMontants(linePricing, input, garantie, ligneGrilleTarifaire, vehicule, remorque, client, usageCible, modeSelectionne, sourceValeurSelectionnee, formuleGarantiePersonne, garantiesCreees);
             validateGarantieTarget(garantie, vehicule, remorque, client);
@@ -3041,7 +3044,7 @@ public class ContratService {
         Usage usageCible = resolveUsageCible(contrat, vehicule, remorque);
         LigneGrilleTarifaire ligneGrilleTarifaire = resolveLigneGrilleTarifaire(contrat, garantie, input, usageCible, vehicule, remorque);
         ModeTarificationGarantie modeSelectionne = resolveModeSelectionne(garantie, ligneGrilleTarifaire, input);
-        SourceValeurGarantie sourceValeurSelectionnee = resolveSourceValeurSelectionnee(garantie, input, modeSelectionne, remorque);
+        SourceValeurGarantie sourceValeurSelectionnee = resolveSourceValeurSelectionnee(contrat, garantie, input, modeSelectionne, remorque);
         FormuleGarantiePersonne formuleGarantiePersonne = resolveFormuleGarantiePersonne(input.getFormuleGarantiePersonneId(), contrat, garantie, usageCible);
         GarantieMontants montants = resolveGarantieMontants(contrat, input, garantie, ligneGrilleTarifaire, vehicule, remorque, client, usageCible, modeSelectionne, sourceValeurSelectionnee, formuleGarantiePersonne, garantiesCalculees);
         validateGarantieTarget(garantie, vehicule, remorque, client);
@@ -6320,7 +6323,7 @@ public class ContratService {
             Usage usageCible = resolveUsageCible(contrat, vehicule, remorque);
             LigneGrilleTarifaire ligneGrilleTarifaire = resolveLigneGrilleTarifaire(contrat, garantie, input, usageCible, vehicule, remorque);
             ModeTarificationGarantie modeSelectionne = resolveModeSelectionne(garantie, ligneGrilleTarifaire, input);
-            SourceValeurGarantie sourceValeurSelectionnee = resolveSourceValeurSelectionnee(garantie, input, modeSelectionne, remorque);
+            SourceValeurGarantie sourceValeurSelectionnee = resolveSourceValeurSelectionnee(linePricing, garantie, input, modeSelectionne, remorque);
             FormuleGarantiePersonne formuleGarantiePersonne = resolveFormuleGarantiePersonne(input.getFormuleGarantiePersonneId(), contrat, garantie, usageCible);
             GarantieMontants montants = resolveGarantieMontants(linePricing, input, garantie, ligneGrilleTarifaire, vehicule, remorque, client, usageCible, modeSelectionne, sourceValeurSelectionnee, formuleGarantiePersonne, garanties);
             validateGarantieTarget(garantie, vehicule, remorque, client);
@@ -7999,12 +8002,42 @@ public class ContratService {
         return ModeTarificationGarantie.TAUX;
     }
 
+    private boolean usesTrailerInsuredValue(Contrat contrat, Garantie garantie,
+            ModeTarificationGarantie mode, Remorque remorque) {
+        return contrat.getModeSaisieGaranties() == ModeSaisieGarantieContrat.AUTOMATIQUE_GRILLE
+                && isTrailerValueGuarantee(garantie, mode, remorque);
+    }
+
+    private boolean isTrailerValueGuarantee(Garantie garantie, ModeTarificationGarantie mode, Remorque remorque) {
+        return remorque != null && mode == ModeTarificationGarantie.TAUX
+                && garantie.getTypeGarantie() == TypeGarantie.VEHICULE
+                && Boolean.TRUE.equals(garantie.getAvecCapital())
+                && !Boolean.TRUE.equals(garantie.getResponsabiliteCivile());
+    }
+
+    private boolean hasTrailerCapitalSnapshot(Garantie garantie, CreateContratRequest.GarantieInput input,
+            ModeTarificationGarantie mode, Remorque remorque) {
+        return isTrailerValueGuarantee(garantie, mode, remorque)
+                && parseSource(input.getSourceValeurSelectionnee()) == SourceValeurGarantie.AUCUNE
+                && (input.getValeurAssuree() != null || input.getCapital() != null);
+    }
+
+    private String trailerGuaranteeLabel(Remorque remorque, Garantie garantie) {
+        String registration = remorque.getImmatriculation();
+        return (hasText(registration) ? "Remorque " + registration : "Remorque") + " / " + garantieLabel(garantie);
+    }
+
     private SourceValeurGarantie resolveSourceValeurSelectionnee(
+            Contrat contrat,
             Garantie garantie,
             CreateContratRequest.GarantieInput input,
             ModeTarificationGarantie modeSelectionne,
             Remorque remorque
     ) {
+        if (usesTrailerInsuredValue(contrat, garantie, modeSelectionne, remorque)
+                || hasTrailerCapitalSnapshot(garantie, input, modeSelectionne, remorque)) {
+            return SourceValeurGarantie.AUCUNE;
+        }
         SourceValeurGarantie source = parseSource(input.getSourceValeurSelectionnee());
         boolean valeurRemorque = remorque != null
                 && garantie.getTypeGarantie() == TypeGarantie.VEHICULE
@@ -8117,8 +8150,15 @@ public class ContratService {
         BigDecimal valeurNeuf = firstNonNull(input.getValeurNeuf(), vehicule != null ? vehicule.getValeurNeuf() : null);
         BigDecimal valeurGlace = firstNonNull(input.getValeurGlace(), vehicule != null ? vehicule.getValeurGlace() : null);
 
-        // Trailer guarantees use the single insured value for the configured tariff source.
-        if (remorque != null) {
+        boolean trailerInsuredValue = usesTrailerInsuredValue(contrat, garantie, modeSelectionne, remorque);
+        if (trailerInsuredValue) {
+            if (remorque.getValeurAssuree() == null || remorque.getValeurAssuree().signum() <= 0) {
+                throw new BadRequestException(trailerGuaranteeLabel(remorque, garantie) + " : une valeur assurée supérieure à zéro est obligatoire.");
+            }
+            valeurVenale = null;
+            valeurNeuf = null;
+            valeurGlace = null;
+        } else if (remorque != null) {
             switch (sourceValeurSelectionnee) {
                 case VENALE -> valeurVenale = firstNonNull(valeurVenale, remorque.getValeurAssuree());
                 case NEUF -> valeurNeuf = firstNonNull(valeurNeuf, remorque.getValeurAssuree());
@@ -8160,15 +8200,19 @@ public class ContratService {
             );
         }
 
-        BigDecimal capital = resolveCapital(input, garantie, ligneGrilleTarifaire, vehicule, remorque, usageCible, modeSelectionne, sourceValeurSelectionnee, valeurVenale, valeurNeuf, valeurGlace);
+        BigDecimal capital = trailerInsuredValue ? remorque.getValeurAssuree()
+                : resolveCapital(input, garantie, ligneGrilleTarifaire, vehicule, remorque, usageCible, modeSelectionne, sourceValeurSelectionnee, valeurVenale, valeurNeuf, valeurGlace);
+        boolean trailerGridPricing = remorque != null && ligneGrilleTarifaire != null
+                && contrat.getModeSaisieGaranties() == ModeSaisieGarantieContrat.AUTOMATIQUE_GRILLE
+                && !Boolean.TRUE.equals(garantie.getResponsabiliteCivile());
         BigDecimal taux = Boolean.TRUE.equals(garantie.getResponsabiliteCivile())
                 ? firstNonNull(input.getTaux(), calculGarantieService.resolveMultiplicateurRc(contrat, usageCible))
-                : firstNonNull(input.getTaux(), calculGarantieService.resolveTauxLigne(ligneGrilleTarifaire, remorque != null));
+                : firstNonNull(trailerGridPricing ? null : input.getTaux(), calculGarantieService.resolveTauxLigne(ligneGrilleTarifaire, remorque != null));
         BigDecimal tauxFranchise = Boolean.TRUE.equals(garantie.getAvecFranchise())
-                ? firstNonNull(input.getTauxFranchise(), calculGarantieService.resolveTauxFranchiseLigne(ligneGrilleTarifaire, remorque != null))
+                ? firstNonNull(trailerGridPricing ? null : input.getTauxFranchise(), calculGarantieService.resolveTauxFranchiseLigne(ligneGrilleTarifaire, remorque != null))
                 : null;
         BigDecimal franchiseMinimale = Boolean.TRUE.equals(garantie.getAvecFranchiseMinimale())
-                ? firstNonNull(input.getFranchiseMinimale(), calculGarantieService.resolveFranchiseMinimaleLigne(ligneGrilleTarifaire, remorque != null))
+                ? firstNonNull(trailerGridPricing ? null : input.getFranchiseMinimale(), calculGarantieService.resolveFranchiseMinimaleLigne(ligneGrilleTarifaire, remorque != null))
                 : null;
         BigDecimal prime = resolvePrime(contrat, garantie, input, ligneGrilleTarifaire, vehicule, remorque, client, modeSelectionne, capital, taux, garantiesCalculees);
 
@@ -8317,9 +8361,17 @@ public class ContratService {
                 throw new BadRequestException("La garantie personne " + garantie.getCode() + " exige une formule de grille");
             }
             if (garantie.getTypeGarantie() == TypeGarantie.VEHICULE
-                    && !Boolean.TRUE.equals(garantie.getResponsabiliteCivile())
-                    && ligneGrilleTarifaire == null) {
-                throw new BadRequestException("La garantie " + garantie.getCode() + " exige une ligne de grille tarifaire");
+                    && !Boolean.TRUE.equals(garantie.getResponsabiliteCivile())) {
+                if (ligneGrilleTarifaire == null) {
+                    if (remorque != null) {
+                        throw new BadRequestException(trailerGuaranteeLabel(remorque, garantie) + " : aucune ligne de grille compatible.");
+                    }
+                    throw new BadRequestException("La garantie " + garantie.getCode() + " exige une ligne de grille tarifaire");
+                }
+                if (remorque != null && (!Boolean.TRUE.equals(ligneGrilleTarifaire.getActif())
+                        || !matchesLigneConstraints(ligneGrilleTarifaire, null, remorque))) {
+                    throw new BadRequestException(trailerGuaranteeLabel(remorque, garantie) + " : la ligne de grille est inactive ou incompatible avec la remorque.");
+                }
             }
         }
 
@@ -8342,7 +8394,9 @@ public class ContratService {
                 || source == SourceValeurGarantie.NEUF
                 || source == SourceValeurGarantie.GLACE
                 || source == SourceValeurGarantie.MANUEL);
-        if (sourceValeurRequise && sourceValeurSelectionnee == SourceValeurGarantie.AUCUNE) {
+        if (sourceValeurRequise && sourceValeurSelectionnee == SourceValeurGarantie.AUCUNE
+                && !usesTrailerInsuredValue(contrat, garantie, modeSelectionne, remorque)
+                && !hasTrailerCapitalSnapshot(garantie, input, modeSelectionne, remorque)) {
             throw new BadRequestException("La source de valeur est obligatoire pour la garantie " + garantie.getCode());
         }
         if (sourceValeurSelectionnee != SourceValeurGarantie.AUCUNE && !sources.contains(sourceValeurSelectionnee) && !saisieManuelleContrat) {

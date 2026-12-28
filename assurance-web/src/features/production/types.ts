@@ -1320,6 +1320,7 @@ export type GrilleTarifaireCatalogueReference = {
 };
 
 export type GrilleTarifaireCatalogueItem = {
+  commune: boolean;
   id: string;
   libelle: string;
   description?: string | null;

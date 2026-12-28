@@ -267,10 +267,23 @@ public class ContratService {
         return toResponse(draft);
     }
 
+    private void validatePricingCompany(CompagnieAssurance company, Convention convention, GrilleTarifaire grid) {
+        if (company == null || (grid != null && !sameEntity(grid.getCompagnieAssurance(), company))
+                || (convention != null && !sameEntity(convention.getCompagnieAssurance(), company))) {
+            throw new BadRequestException("La compagnie, la convention et la grille tarifaire doivent être compatibles.");
+        }
+    }
+
+    private CompagnieAssurance productionInsurer(Long agencyId, Long companyId) {
+        return companyId == null ? null : compagnieAssuranceRepository.findForProductionById(agencyId, companyId)
+                .orElseThrow(() -> new BadRequestException("Compagnie d’assurance inactive ou non attribuée à cette agence."));
+    }
+
     private void validatePersistedRenewalDraft(Contrat draft) {
         if (draft.getCompagnieAssurance() == null) {
             throw new BadRequestException("La compagnie est obligatoire dans le brouillon de renouvellement");
         }
+        productionInsurer(draft.getAgence().getId(), draft.getCompagnieAssurance().getId());
         if (draft.getDateEffet() == null || draft.getDateEcheance() == null) {
             throw new BadRequestException("La période du brouillon de renouvellement est incomplète");
         }
@@ -436,13 +449,7 @@ public class ContratService {
                 && (pricing.getGrilleTarifaire() == null || !Boolean.TRUE.equals(pricing.getGrilleTarifaire().getActif()))) {
             throw new BadRequestException("Sélectionnez une grille tarifaire active.");
         }
-        if (pricing.getCompagnieAssurance() == null
-                || (pricing.getGrilleTarifaire() != null
-                    && !sameEntity(pricing.getGrilleTarifaire().getCompagnieAssurance(), pricing.getCompagnieAssurance()))
-                || (pricing.getConvention() != null
-                    && !sameEntity(pricing.getConvention().getCompagnieAssurance(), pricing.getCompagnieAssurance()))) {
-            throw new BadRequestException("La compagnie, la convention et la grille tarifaire doivent être compatibles.");
-        }
+        validatePricingCompany(pricing.getCompagnieAssurance(), pricing.getConvention(), pricing.getGrilleTarifaire());
         List<AssistanceContrat> assistances = assistanceContratRepository.findByContratIdAndActifTrueOrderByCreatedAtDesc(contratId);
         if (companyChanged && !assistances.isEmpty()) {
             throw new BadRequestException("Le changement de compagnie nécessite de retirer les assistances liées au préalable.");
@@ -1308,9 +1315,7 @@ public class ContratService {
 
         Agence agence = agenceRepository.findById(request.getAgenceId())
                 .orElseThrow(() -> new ResourceNotFoundException("Agence", request.getAgenceId()));
-        CompagnieAssurance compagnie = request.getCompagnieAssuranceId() == null ? null :
-                compagnieAssuranceRepository.findById(request.getCompagnieAssuranceId())
-                        .orElseThrow(() -> new ResourceNotFoundException("CompagnieAssurance", request.getCompagnieAssuranceId()));
+        CompagnieAssurance compagnie = productionInsurer(request.getAgenceId(), request.getCompagnieAssuranceId());
         Convention convention = request.getConventionId() == null ? null :
                 conventionRepository.findByAgenceIdAndId(request.getAgenceId(), request.getConventionId())
                         .orElseThrow(() -> new ResourceNotFoundException("Convention", request.getConventionId()));
@@ -1319,6 +1324,7 @@ public class ContratService {
                         .orElseThrow(() -> new ResourceNotFoundException("Usage", request.getUsageId()));
         GrilleTarifaire grilleTarifaire = request.getGrilleTarifaireId() == null ? null :
                 requireAccessibleGrilleTarifaire(request.getAgenceId(), request.getGrilleTarifaireId());
+        validatePricingCompany(compagnie, convention, grilleTarifaire);
         ModeSaisieGarantieContrat modeSaisieGaranties = resolveModeSaisieGaranties(request);
         boolean saisiePrimeNette = Boolean.TRUE.equals(request.getSaisiePrimeNette())
                 || modeSaisieGaranties == ModeSaisieGarantieContrat.MANUELLE_AVEC_PRIME_NETTE;
@@ -1629,9 +1635,7 @@ public class ContratService {
         }
         validateContractReference(request);
         validateConventionReglement(request);
-        CompagnieAssurance compagnie = request.getCompagnieAssuranceId() == null ? null :
-                compagnieAssuranceRepository.findById(request.getCompagnieAssuranceId())
-                        .orElseThrow(() -> new ResourceNotFoundException("CompagnieAssurance", request.getCompagnieAssuranceId()));
+        CompagnieAssurance compagnie = productionInsurer(request.getAgenceId(), request.getCompagnieAssuranceId());
         Convention convention = request.getConventionId() == null ? null :
                 conventionRepository.findByAgenceIdAndId(request.getAgenceId(), request.getConventionId())
                         .orElseThrow(() -> new ResourceNotFoundException("Convention", request.getConventionId()));
@@ -1640,6 +1644,7 @@ public class ContratService {
                         .orElseThrow(() -> new ResourceNotFoundException("Usage", request.getUsageId()));
         GrilleTarifaire grilleTarifaire = request.getGrilleTarifaireId() == null ? null :
                 requireAccessibleGrilleTarifaire(request.getAgenceId(), request.getGrilleTarifaireId());
+        validatePricingCompany(compagnie, convention, grilleTarifaire);
         ModeSaisieGarantieContrat modeSaisieGaranties = resolveModeSaisieGaranties(request);
         boolean saisiePrimeNette = Boolean.TRUE.equals(request.getSaisiePrimeNette())
                 || modeSaisieGaranties == ModeSaisieGarantieContrat.MANUELLE_AVEC_PRIME_NETTE;
@@ -1754,9 +1759,7 @@ public class ContratService {
         }
         validateContractReference(request);
         validateConventionReglement(request);
-        CompagnieAssurance compagnie = request.getCompagnieAssuranceId() == null ? null :
-                compagnieAssuranceRepository.findById(request.getCompagnieAssuranceId())
-                        .orElseThrow(() -> new ResourceNotFoundException("CompagnieAssurance", request.getCompagnieAssuranceId()));
+        CompagnieAssurance compagnie = productionInsurer(request.getAgenceId(), request.getCompagnieAssuranceId());
         Convention convention = request.getConventionId() == null ? null :
                 conventionRepository.findByAgenceIdAndId(request.getAgenceId(), request.getConventionId())
                         .orElseThrow(() -> new ResourceNotFoundException("Convention", request.getConventionId()));
@@ -1765,6 +1768,7 @@ public class ContratService {
                         .orElseThrow(() -> new ResourceNotFoundException("Usage", request.getUsageId()));
         GrilleTarifaire grilleTarifaire = request.getGrilleTarifaireId() == null ? null :
                 requireAccessibleGrilleTarifaire(request.getAgenceId(), request.getGrilleTarifaireId());
+        validatePricingCompany(compagnie, convention, grilleTarifaire);
         ModeSaisieGarantieContrat modeSaisieGaranties = resolveModeSaisieGaranties(request);
         boolean saisiePrimeNette = Boolean.TRUE.equals(request.getSaisiePrimeNette())
                 || modeSaisieGaranties == ModeSaisieGarantieContrat.MANUELLE_AVEC_PRIME_NETTE;
@@ -1793,9 +1797,7 @@ public class ContratService {
                 && contratRepository.existsByAgenceIdAndNumeroContratAndIdNot(request.getAgenceId(), request.getNumeroContrat(), contrat.getId())) {
             throw new BadRequestException("Numero de contrat deja utilise pour cette agence");
         }
-        CompagnieAssurance compagnie = request.getCompagnieAssuranceId() == null ? null :
-                compagnieAssuranceRepository.findById(request.getCompagnieAssuranceId())
-                        .orElseThrow(() -> new ResourceNotFoundException("CompagnieAssurance", request.getCompagnieAssuranceId()));
+        CompagnieAssurance compagnie = productionInsurer(request.getAgenceId(), request.getCompagnieAssuranceId());
         Convention convention = request.getConventionId() == null ? null :
                 conventionRepository.findByAgenceIdAndId(request.getAgenceId(), request.getConventionId())
                         .orElseThrow(() -> new ResourceNotFoundException("Convention", request.getConventionId()));
@@ -1804,6 +1806,7 @@ public class ContratService {
                         .orElseThrow(() -> new ResourceNotFoundException("Usage", request.getUsageId()));
         GrilleTarifaire grilleTarifaire = request.getGrilleTarifaireId() == null ? null :
                 requireAccessibleGrilleTarifaire(request.getAgenceId(), request.getGrilleTarifaireId());
+        validatePricingCompany(compagnie, convention, grilleTarifaire);
         ModeSaisieGarantieContrat modeSaisieGaranties = resolveModeSaisieGaranties(request);
         boolean saisiePrimeNette = Boolean.TRUE.equals(request.getSaisiePrimeNette())
                 || modeSaisieGaranties == ModeSaisieGarantieContrat.MANUELLE_AVEC_PRIME_NETTE;
@@ -6007,9 +6010,7 @@ public class ContratService {
         bindAgence(request, agenceId);
         Agence agence = agenceRepository.findById(request.getAgenceId())
                 .orElseThrow(() -> new ResourceNotFoundException("Agence", request.getAgenceId()));
-        CompagnieAssurance compagnie = request.getCompagnieAssuranceId() == null ? null :
-                compagnieAssuranceRepository.findById(request.getCompagnieAssuranceId())
-                        .orElseThrow(() -> new ResourceNotFoundException("CompagnieAssurance", request.getCompagnieAssuranceId()));
+        CompagnieAssurance compagnie = productionInsurer(request.getAgenceId(), request.getCompagnieAssuranceId());
         Convention convention = request.getConventionId() == null ? null :
                 conventionRepository.findByAgenceIdAndId(request.getAgenceId(), request.getConventionId())
                         .orElseThrow(() -> new ResourceNotFoundException("Convention", request.getConventionId()));
@@ -6018,6 +6019,7 @@ public class ContratService {
                         .orElseThrow(() -> new ResourceNotFoundException("Usage", request.getUsageId()));
         GrilleTarifaire grilleTarifaire = request.getGrilleTarifaireId() == null ? null :
                 requireAccessibleGrilleTarifaire(request.getAgenceId(), request.getGrilleTarifaireId());
+        validatePricingCompany(compagnie, convention, grilleTarifaire);
         ModeSaisieGarantieContrat modeSaisieGaranties = resolveModeSaisieGaranties(request);
         boolean saisiePrimeNette = Boolean.TRUE.equals(request.getSaisiePrimeNette())
                 || modeSaisieGaranties == ModeSaisieGarantieContrat.MANUELLE_AVEC_PRIME_NETTE;

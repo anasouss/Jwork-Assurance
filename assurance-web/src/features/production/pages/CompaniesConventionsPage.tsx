@@ -56,6 +56,10 @@ export default function CompaniesConventionsPage() {
     queryFn: () => referenceApi.list("compagnies-assurance"),
     staleTime: 60_000,
   });
+  const productionCompanies = useQuery({
+    queryKey: ["referentiel", "compagnies-assurance/production"],
+    queryFn: () => referenceApi.list("compagnies-assurance/production"),
+  });
 
   const categories = useQuery({
     queryKey: ["referentiel", "categories-client"],
@@ -299,7 +303,7 @@ export default function CompaniesConventionsPage() {
               >
                 <SelectTrigger><SelectValue placeholder="Compagnie" /></SelectTrigger>
                 <SelectContent>
-                  {(compagnies.data ?? []).map((compagnie) => (
+                  {(productionCompanies.data ?? []).map((compagnie) => (
                     <SelectItem key={compagnie.id} value={compagnie.id}>{compagnie.libelle}</SelectItem>
                   ))}
                 </SelectContent>
@@ -455,7 +459,7 @@ export default function CompaniesConventionsPage() {
         onOpenChange={setGrilleDialogOpen}
         defaultCompagnieAssuranceId={payload.compagnieAssuranceId}
         hideCompagnie
-        compagnies={compagnies.data ?? []}
+        compagnies={productionCompanies.data ?? []}
         onSubmit={(value) => saveGrille.mutate(value)}
         submitting={saveGrille.isPending}
       />

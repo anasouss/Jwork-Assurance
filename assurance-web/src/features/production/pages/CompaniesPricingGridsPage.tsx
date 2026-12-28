@@ -44,6 +44,7 @@ const EMPTY_FILTERS: Filters = {
 export default function CompaniesPricingGridsPage() {
   const queryClient = useQueryClient();
   const permissions = useAuthStore((state) => state.user?.permissions ?? []);
+  const agencyId = useAuthStore(state => state.user?.agenceId);
   const canCreate = permissions.includes("grille-tarifaire:create");
   const canManage = permissions.includes("grille-tarifaire:update");
   const [draftFilters, setDraftFilters] = useState<Filters>(EMPTY_FILTERS);
@@ -58,8 +59,14 @@ export default function CompaniesPricingGridsPage() {
     queryFn: () => referenceApi.list("compagnies-assurance"),
     staleTime: 60_000,
   });
+  const assignedCompanies = useQuery({
+    queryKey: ["referentiel", "compagnies-assurance/production", agencyId],
+    queryFn: () => referenceApi.list("compagnies-assurance/production"),
+    enabled: Boolean(agencyId),
+  });
   const conventions = useQuery({
-    queryKey: ["referentiel", "conventions"],
+    enabled: Boolean(agencyId),
+    queryKey: ["referentiel", "conventions", agencyId],
     queryFn: () => referenceApi.list("conventions"),
     staleTime: 60_000,
   });
@@ -88,7 +95,7 @@ export default function CompaniesPricingGridsPage() {
   }), [filters]);
 
   const catalogue = useQuery({
-    queryKey: ["referentiel", "grilles-tarifaires", "catalogue", catalogueParams],
+    queryKey: ["referentiel", "grilles-tarifaires", "catalogue", agencyId, catalogueParams],
     queryFn: () => referenceApi.pricingGridCatalogue(catalogueParams),
   });
 
@@ -232,7 +239,7 @@ export default function CompaniesPricingGridsPage() {
               {sortedCatalogue.map((grille) => (
                 <TableRow key={grille.id}>
                   <TableCell className="min-w-56">
-                    <div className="font-medium">{grille.libelle}</div>
+                    <div className="font-medium">{grille.libelle} {grille.commune && <Badge variant="outline">Commune</Badge>}</div>
                     <div className="line-clamp-2 text-xs text-muted-foreground">{grille.description || "-"}</div>
                   </TableCell>
                   <TableCell>
@@ -258,13 +265,13 @@ export default function CompaniesPricingGridsPage() {
                   </TableCell>
                   {canManage ? (
                     <TableCell className="text-right">
-                      <TableRowActions
+                      {grille.commune && agencyId ? <span className="text-xs text-muted-foreground">Lecture seule</span> : <TableRowActions
                         label={`Actions ${grille.libelle}`}
                         actions={[
                           { permission: "grille-tarifaire:update", label: "Configurer", icon: SlidersHorizontal, iconTone: "primary", onSelect: () => setConfiguring(grille) },
                           { permission: "grille-tarifaire:update", label: "Modifier", icon: Edit, iconTone: "primary", onSelect: () => { setEditing(grille); setDialogOpen(true); } },
                         ]}
-                      />
+                      />}
                     </TableCell>
                   ) : null}
                 </TableRow>
@@ -285,7 +292,7 @@ export default function CompaniesPricingGridsPage() {
         open={dialogOpen}
         onOpenChange={(open) => { setDialogOpen(open); if (!open) setEditing(null); }}
         grille={editing ? toReferenceOption(editing) : null}
-        compagnies={compagnies.data ?? []}
+        compagnies={(agencyId ? assignedCompanies.data : compagnies.data) ?? []}
         onSubmit={(payload) => saveGrid.mutate({ id: editing?.id, payload })}
         submitting={saveGrid.isPending}
       />

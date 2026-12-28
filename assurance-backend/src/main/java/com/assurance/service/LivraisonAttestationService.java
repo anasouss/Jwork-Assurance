@@ -64,8 +64,8 @@ public class LivraisonAttestationService {
     @Transactional
     public LivraisonAttestationResponse creer(Long agenceId, CreateLivraisonAttestationRequest request) {
         Agence agence = resolveAgence(agenceId);
-        CompagnieAssurance compagnie = compagnieAssuranceRepository.findById(request.getCompagnieAssuranceId())
-                .orElseThrow(() -> new ResourceNotFoundException("CompagnieAssurance", request.getCompagnieAssuranceId()));
+        CompagnieAssurance compagnie = compagnieAssuranceRepository.findForProductionById(agenceId, request.getCompagnieAssuranceId())
+                .orElseThrow(() -> new BadRequestException("Compagnie d’assurance inactive ou non attribuée à cette agence."));
         SourceLivraisonAttestation source = request.getSource() == null ? SourceLivraisonAttestation.COMMANDE : request.getSource();
         if (source == SourceLivraisonAttestation.RECEPTION_DIRECTE
                 && (request.getReferenceBl() == null || request.getReferenceBl().isBlank())) {

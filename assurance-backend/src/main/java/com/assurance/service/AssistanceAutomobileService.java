@@ -109,7 +109,7 @@ public class AssistanceAutomobileService {
     @Transactional(readOnly = true)
     public AssistanceAutomobileQuoteResponse quote(QuoteAssistanceAutomobileRequest request) {
         validateSubscriptionDate(request.getDateSouscription(), request.getDateEffet());
-        CompagnieAssistance compagnie = requireCompany(request.getCompagnieAssistanceId());
+        CompagnieAssistance compagnie = requireCompany(com.assurance.security.TenantContext.getCurrentAgence(), request.getCompagnieAssistanceId());
         ProduitAssistance produit = requireProduct(compagnie, request.getProduitAssistanceId());
         CategorieClient categorie = requireCategory(request.getCategorieClientId());
         Usage usage = requireUsage(request.getUsageId());
@@ -145,7 +145,7 @@ public class AssistanceAutomobileService {
 
     private AssistanceDraftResponse saveDraftSectionRecord(Long agenceId, Long contratId, String section,
             SaveAssistanceAutomobileDraftSectionRequest request) {
-        CompagnieAssistance compagnie = requireCompany(request.getCompagnieAssistanceId());
+        CompagnieAssistance compagnie = requireCompany(agenceId, request.getCompagnieAssistanceId());
         Contrat draft = contratId == null
                 ? createDraftContract(agenceId)
                 : requireDraftContract(agenceId, contratId);
@@ -263,7 +263,7 @@ public class AssistanceAutomobileService {
         Agence agence = agenceRepository.findById(agenceId)
                 .orElseThrow(() -> new ResourceNotFoundException("Agence", agenceId));
         BrancheAssurance branche = requireAssistanceBranch();
-        CompagnieAssistance compagnie = requireCompany(request.getCompagnieAssistanceId());
+        CompagnieAssistance compagnie = requireCompany(agenceId, request.getCompagnieAssistanceId());
         ProduitAssistance produit = requireProduct(compagnie, request.getProduitAssistanceId());
         String echeanceCode = requireEcheanceCode(request.getEcheanceCode());
         Client souscripteur = resolvePerson(agenceId, request.getSouscripteur(), "souscripteur");
@@ -360,7 +360,7 @@ public class AssistanceAutomobileService {
             throw new BadRequestException("Cette assistance a déjà été quittancée et ne peut plus être modifiée directement");
         }
 
-        CompagnieAssistance compagnie = requireCompany(request.getCompagnieAssistanceId());
+        CompagnieAssistance compagnie = requireCompany(agenceId, request.getCompagnieAssistanceId());
         ProduitAssistance produit = requireProduct(compagnie, request.getProduitAssistanceId());
         String echeanceCode = requireEcheanceCode(request.getEcheanceCode());
         Client souscripteur = resolvePerson(agenceId, request.getSouscripteur(), "souscripteur");
@@ -789,8 +789,8 @@ public class AssistanceAutomobileService {
         linkClient(draft, client, role);
     }
 
-    private CompagnieAssistance requireCompany(Long id) {
-        return compagnieAssistanceRepository.findById(id)
+    private CompagnieAssistance requireCompany(Long agenceId, Long id) {
+        return compagnieAssistanceRepository.findForProductionById(agenceId, id)
                 .filter(item -> Boolean.TRUE.equals(item.getActif()))
                 .orElseThrow(() -> new BadRequestException("Compagnie d'assistance inactive ou introuvable"));
     }

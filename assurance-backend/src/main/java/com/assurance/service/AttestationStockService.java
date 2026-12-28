@@ -366,8 +366,8 @@ public class AttestationStockService {
     public SeuilStockAttestationResponse creerSeuil(Long agenceId, UpsertSeuilStockAttestationRequest request) {
         Agence agence = agenceRepository.findById(agenceId)
                 .orElseThrow(() -> new ResourceNotFoundException("Agence", agenceId));
-        CompagnieAssurance compagnie = compagnieAssuranceRepository.findById(request.getCompagnieAssuranceId())
-                .orElseThrow(() -> new ResourceNotFoundException("CompagnieAssurance", request.getCompagnieAssuranceId()));
+        CompagnieAssurance compagnie = compagnieAssuranceRepository.findForProductionById(agenceId, request.getCompagnieAssuranceId())
+                .orElseThrow(() -> new BadRequestException("Compagnie d’assurance inactive ou non attribuée à cette agence."));
         GroupeUsageAttestation groupe = groupeUsageAttestationRepository.findById(request.getGroupeUsageAttestationId())
                 .orElseThrow(() -> new ResourceNotFoundException("GroupeUsageAttestation", request.getGroupeUsageAttestationId()));
         SeuilStockAttestation seuil = seuilStockAttestationRepository
@@ -397,8 +397,8 @@ public class AttestationStockService {
         var before = StockActivity.snapshot(seuil);
         if (!seuil.getCompagnieAssurance().getId().equals(request.getCompagnieAssuranceId())
                 || !seuil.getGroupeUsageAttestation().getId().equals(request.getGroupeUsageAttestationId())) {
-            CompagnieAssurance compagnie = compagnieAssuranceRepository.findById(request.getCompagnieAssuranceId())
-                    .orElseThrow(() -> new ResourceNotFoundException("CompagnieAssurance", request.getCompagnieAssuranceId()));
+            CompagnieAssurance compagnie = compagnieAssuranceRepository.findForProductionById(agenceId, request.getCompagnieAssuranceId())
+                    .orElseThrow(() -> new BadRequestException("Compagnie d’assurance inactive ou non attribuée à cette agence."));
             GroupeUsageAttestation groupe = groupeUsageAttestationRepository.findById(request.getGroupeUsageAttestationId())
                     .orElseThrow(() -> new ResourceNotFoundException("GroupeUsageAttestation", request.getGroupeUsageAttestationId()));
             seuil.setCompagnieAssurance(compagnie);

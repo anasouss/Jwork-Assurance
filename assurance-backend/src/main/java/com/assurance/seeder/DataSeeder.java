@@ -56,6 +56,7 @@ public class DataSeeder implements CommandLineRunner {
     private final CapitalResponsabiliteCivileRepository capitalResponsabiliteCivileRepository;
     private final RegleAffectationQuittanceRepository regleAffectationQuittanceRepository;
     private final AgenceCompagnieAssuranceRepository agenceCompagnieAssuranceRepository;
+    private final AgenceCompagnieAssistanceRepository agenceCompagnieAssistanceRepository;
     private final TiersCompagnieService tiersCompagnieService;
 
     @Value("${app.seed.admin-email:admin@jway.ma}")
@@ -99,6 +100,12 @@ public class DataSeeder implements CommandLineRunner {
         seedAgenceCompagnies(agenceDefaut, compagniesAssurance);
         seedReglesAffectationQuittance(agenceDefaut, compagniesAssurance);
         seedCompagniesAssistance();
+        if (agenceCompagnieAssistanceRepository.findByAgenceId(agenceDefaut.getId()).isEmpty()) {
+            for (CompagnieAssistance provider : compagnieAssistanceRepository.findAll()) {
+                agenceCompagnieAssistanceRepository.save(AgenceCompagnieAssistance.builder()
+                        .agence(agenceDefaut).compagnieAssistance(provider).build());
+            }
+        }
 
         Carrosserie berline = seedCarrosserie("Berline");
         Carrosserie utilitaire = seedCarrosserie("Utilitaire");

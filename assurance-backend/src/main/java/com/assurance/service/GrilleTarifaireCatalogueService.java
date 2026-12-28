@@ -127,6 +127,7 @@ public class GrilleTarifaireCatalogueService {
     ) {
         return GrilleTarifaireCatalogueResponse.builder()
                 .id(grille.getId())
+                .commune(grille.getAgence() == null)
                 .libelle(grille.getLibelle())
                 .description(grille.getDescription())
                 .actif(grille.getActif())

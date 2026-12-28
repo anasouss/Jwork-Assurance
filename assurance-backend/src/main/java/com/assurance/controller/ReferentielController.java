@@ -476,6 +476,20 @@ public class ReferentielController {
         return ResponseEntity.ok(ApiResponse.success(toResponse(sousClasse), "Sous-classe modifiee"));
     }
 
+    @GetMapping("/compagnies-assurance/production")
+    @Transactional(readOnly = true)
+    public ResponseEntity<ApiResponse<List<Map<String, Object>>>> productionInsurers() {
+        return ResponseEntity.ok(ApiResponse.success(compagnieAssuranceRepository.findForProduction(TenantContext.getCurrentAgence())
+                .stream().map(company -> toCompagnieAssuranceResponse(company, null)).toList()));
+    }
+
+    @GetMapping("/compagnies-assistance/production")
+    @Transactional(readOnly = true)
+    public ResponseEntity<ApiResponse<List<Map<String, Object>>>> productionProviders() {
+        return ResponseEntity.ok(ApiResponse.success(compagnieAssistanceRepository.findForProduction(TenantContext.getCurrentAgence())
+                .stream().map(company -> toCompagnieAssistanceResponse(company, null)).toList()));
+    }
+
     @GetMapping("/compagnies-assurance")
     @Transactional(readOnly = true)
     public ResponseEntity<ApiResponse<List<Map<String, Object>>>> compagniesAssurance() {
@@ -507,7 +521,9 @@ public class ReferentielController {
         applyCompagnieAssuranceRequest(compagnie, request);
         compagnie = compagnieAssuranceRepository.save(compagnie);
         tiersCompagnieService.resolveAssurance(compagnie);
-        String codeIntermediaire = saveCodeIntermediaire(compagnie, request.getCodeIntermediaire());
+        String codeIntermediaire = agenceCompagnieAssuranceRepository
+                .findByAgenceIdAndCompagnieAssuranceId(TenantContext.getCurrentAgence(), compagnie.getId())
+                .map(AgenceCompagnieAssurance::getCodeIntermediaire).orElse(null);
         catalogueActivity.record(null, CompanyCatalogueActivity.state(compagnie), ActivityAction.CREATED,
                 "Compagnie d'assurance creee", "INSURANCE_COMPANY_CREATE");
         return ResponseEntity.ok(ApiResponse.success(
@@ -533,7 +549,9 @@ public class ReferentielController {
         validateCompagnieDossierPrefix(request.getPrefixeDossier(), id);
         applyCompagnieAssuranceRequest(compagnie, request);
         compagnie = compagnieAssuranceRepository.save(compagnie);
-        String codeIntermediaire = saveCodeIntermediaire(compagnie, request.getCodeIntermediaire());
+        String codeIntermediaire = agenceCompagnieAssuranceRepository
+                .findByAgenceIdAndCompagnieAssuranceId(TenantContext.getCurrentAgence(), compagnie.getId())
+                .map(AgenceCompagnieAssurance::getCodeIntermediaire).orElse(null);
         catalogueActivity.record(before, CompanyCatalogueActivity.state(compagnie), ActivityAction.UPDATED,
                 "Compagnie d'assurance modifiee", "INSURANCE_COMPANY_UPDATE");
         return ResponseEntity.ok(ApiResponse.success(
@@ -572,7 +590,9 @@ public class ReferentielController {
         applyCompagnieAssistanceRequest(compagnie, request);
         compagnie = compagnieAssistanceRepository.save(compagnie);
         tiersCompagnieService.resolveAssistance(compagnie);
-        String codeIntermediaire = saveAssistanceCodeIntermediaire(compagnie, request.getCodeIntermediaire());
+        String codeIntermediaire = agenceCompagnieAssistanceRepository
+                .findByAgenceIdAndCompagnieAssistanceId(TenantContext.getCurrentAgence(), compagnie.getId())
+                .map(AgenceCompagnieAssistance::getCodeIntermediaire).orElse(null);
         catalogueActivity.record(null, CompanyCatalogueActivity.state(compagnie), ActivityAction.CREATED,
                 "Compagnie d'assistance creee", "ASSISTANCE_COMPANY_CREATE");
         return ResponseEntity.ok(ApiResponse.success(
@@ -599,7 +619,9 @@ public class ReferentielController {
         }
         applyCompagnieAssistanceRequest(compagnie, request);
         compagnie = compagnieAssistanceRepository.save(compagnie);
-        String codeIntermediaire = saveAssistanceCodeIntermediaire(compagnie, request.getCodeIntermediaire());
+        String codeIntermediaire = agenceCompagnieAssistanceRepository
+                .findByAgenceIdAndCompagnieAssistanceId(TenantContext.getCurrentAgence(), compagnie.getId())
+                .map(AgenceCompagnieAssistance::getCodeIntermediaire).orElse(null);
         catalogueActivity.record(before, CompanyCatalogueActivity.state(compagnie), ActivityAction.UPDATED,
                 "Compagnie d'assistance modifiee", "ASSISTANCE_COMPANY_UPDATE");
         return ResponseEntity.ok(ApiResponse.success(
@@ -1127,10 +1149,10 @@ public class ReferentielController {
     }
 
     private ResponseEntity<ApiResponse<ReferenceOptionResponse>> createGrilleTarifaireRecord(UpsertGrilleTarifaireRequest request) {
-        CompagnieAssurance compagnie = compagnieAssuranceRepository.findById(request.getCompagnieAssuranceId())
-                .orElseThrow(() -> new ResourceNotFoundException("CompagnieAssurance", request.getCompagnieAssuranceId()));
+        Long agencyId = TenantContext.getCurrentAgence();
+        CompagnieAssurance compagnie = gridCompany(request.getCompagnieAssuranceId());
         GrilleTarifaire grille = grilleTarifaireRepository.save(GrilleTarifaire.builder()
-                .agence(null)
+                .agence(agencyId == null ? null : agenceRepository.getReferenceById(agencyId))
                 .compagnieAssurance(compagnie)
                 .libelle(request.getLibelle())
                 .description(request.getDescription())
@@ -1151,9 +1173,9 @@ public class ReferentielController {
 
     private ResponseEntity<ApiResponse<ReferenceOptionResponse>> updateGrilleTarifaireRecord(Long id, UpsertGrilleTarifaireRequest request) {
         GrilleTarifaire grille = accessibleGrid(id);
+        requireGridWrite(grille);
         var before = GridCatalogueActivity.state(grille);
-        CompagnieAssurance compagnie = compagnieAssuranceRepository.findById(request.getCompagnieAssuranceId())
-                .orElseThrow(() -> new ResourceNotFoundException("CompagnieAssurance", request.getCompagnieAssuranceId()));
+        CompagnieAssurance compagnie = gridCompany(request.getCompagnieAssuranceId());
         grille.setCompagnieAssurance(compagnie);
         grille.setLibelle(request.getLibelle());
         grille.setDescription(request.getDescription());
@@ -1342,6 +1364,7 @@ public class ReferentielController {
 
     private ResponseEntity<ApiResponse<Map<String, Object>>> createLigneGrilleTarifaireRecord(Long grilleId, UpsertLigneGrilleTarifaireRequest request) {
         GrilleTarifaire grille = accessibleGrid(grilleId);
+        requireGridWrite(grille);
         LigneGrilleTarifaire ligne = new LigneGrilleTarifaire();
         ligne.setGrilleTarifaire(grille);
         applyLigneRequest(ligne, request);
@@ -1362,6 +1385,7 @@ public class ReferentielController {
     private ResponseEntity<ApiResponse<Map<String, Object>>> updateLigneGrilleTarifaireRecord(Long id, UpsertLigneGrilleTarifaireRequest request) {
         LigneGrilleTarifaire ligne = ligneGrilleTarifaireRepository.findAccessibleById(TenantContext.getCurrentAgence(), id)
                 .orElseThrow(() -> new ResourceNotFoundException("LigneGrilleTarifaire", id));
+        requireGridWrite(ligne.getGrilleTarifaire());
         var before = GridCatalogueActivity.state(ligne);
         applyLigneRequest(ligne, request);
         ligne = ligneGrilleTarifaireRepository.save(ligne);
@@ -1383,6 +1407,7 @@ public class ReferentielController {
     private ResponseEntity<ApiResponse<Map<String, Object>>> replaceGrilleUsageConfigurationRecord(Long grilleId, Long usageId,
             UpsertGrilleUsageConfigurationRequest request) {
         GrilleTarifaire grille = accessibleGrid(grilleId);
+        requireGridWrite(grille);
         Usage usage = usageRepository.findById(usageId)
                 .orElseThrow(() -> new ResourceNotFoundException("Usage", usageId));
         var before = gridUsageActivity(grille, usage);
@@ -1464,6 +1489,7 @@ public class ReferentielController {
 
     private ResponseEntity<ApiResponse<Map<String, Object>>> createFormuleGarantiePersonneRecord(Long grilleId, UpsertFormuleGarantiePersonneRequest request) {
         GrilleTarifaire grille = accessibleGrid(grilleId);
+        requireGridWrite(grille);
         FormuleGarantiePersonne formule = new FormuleGarantiePersonne();
         formule.setGrilleTarifaire(grille);
         applyFormulePersonneRequest(formule, request);
@@ -1484,11 +1510,32 @@ public class ReferentielController {
     private ResponseEntity<ApiResponse<Map<String, Object>>> updateFormuleGarantiePersonneRecord(Long id, UpsertFormuleGarantiePersonneRequest request) {
         FormuleGarantiePersonne formule = formuleGarantiePersonneRepository.findAccessibleById(TenantContext.getCurrentAgence(), id)
                 .orElseThrow(() -> new ResourceNotFoundException("FormuleGarantiePersonne", id));
+        requireGridWrite(formule.getGrilleTarifaire());
         var before = GridCatalogueActivity.state(formule);
         applyFormulePersonneRequest(formule, request);
         formule = formuleGarantiePersonneRepository.save(formule);
         catalogueActivity.record(before, GridCatalogueActivity.state(formule), ActivityAction.UPDATED, "Formule personne modifiee", "GRID_FORMULA_UPDATE");
         return ResponseEntity.ok(ApiResponse.success(toFormulePersonneResponse(formule), "Formule garantie personne modifiee"));
+    }
+
+    private CompagnieAssurance gridCompany(Long id) {
+        Long agencyId = TenantContext.getCurrentAgence();
+        if (agencyId == null) {
+            com.assurance.security.BusinessPermission.require("config:manage");
+            return compagnieAssuranceRepository.findById(id)
+                    .orElseThrow(() -> new ResourceNotFoundException("CompagnieAssurance", id));
+        }
+        return compagnieAssuranceRepository.findForProductionById(agencyId, id)
+                .orElseThrow(() -> new BadRequestException("Compagnie non disponible pour cette agence."));
+    }
+
+    private void requireGridWrite(GrilleTarifaire grille) {
+        if (grille.getAgence() == null) {
+            if (TenantContext.getCurrentAgence() != null) {
+                throw new BadRequestException("Grille commune : modification réservée à l’administration de la plateforme.");
+            }
+            com.assurance.security.BusinessPermission.require("config:manage");
+        }
     }
 
     private GrilleTarifaire accessibleGrid(Long id) {
@@ -1756,7 +1803,7 @@ public class ReferentielController {
         Long agenceId = TenantContext.getCurrentAgence();
         Agence agence = agenceRepository.findById(agenceId)
                 .orElseThrow(() -> new ResourceNotFoundException("Agence", agenceId));
-        CompagnieAssurance compagnie = compagnieAssuranceRepository.findById(request.getCompagnieAssuranceId())
+        CompagnieAssurance compagnie = compagnieAssuranceRepository.findForProductionById(agenceId, request.getCompagnieAssuranceId())
                 .orElseThrow(() -> new ResourceNotFoundException("CompagnieAssurance", request.getCompagnieAssuranceId()));
         CategorieClient categorieClient = categorieClientRepository.findById(request.getCategorieClientId())
                 .orElseThrow(() -> new ResourceNotFoundException("CategorieClient", request.getCategorieClientId()));
@@ -1882,31 +1929,6 @@ public class ReferentielController {
                 .map();
     }
 
-    private String saveCodeIntermediaire(CompagnieAssurance compagnie, String value) {
-        Long agenceId = TenantContext.getCurrentAgence();
-        String codeIntermediaire = blankToNull(value);
-        var existing = agenceCompagnieAssuranceRepository
-                .findByAgenceIdAndCompagnieAssuranceId(agenceId, compagnie.getId());
-        var before = existing.map(CompanyCatalogueActivity::state).orElse(null);
-        if (codeIntermediaire == null) {
-            existing.ifPresent(agenceCompagnieAssuranceRepository::delete);
-            if (before != null) catalogueActivity.record(before, null, ActivityAction.DELETED,
-                    "Code intermediaire retire", "AGENCY_COMPANY_INTERMEDIARY_REMOVE");
-            return null;
-        }
-        AgenceCompagnieAssurance configuration = existing
-                .orElseGet(() -> AgenceCompagnieAssurance.builder()
-                        .agence(agenceRepository.findById(agenceId)
-                                .orElseThrow(() -> new ResourceNotFoundException("Agence", agenceId)))
-                        .compagnieAssurance(compagnie)
-                        .build());
-        configuration.setCodeIntermediaire(codeIntermediaire);
-        configuration = agenceCompagnieAssuranceRepository.save(configuration);
-        catalogueActivity.record(before, CompanyCatalogueActivity.state(configuration),
-                before == null ? ActivityAction.CREATED : ActivityAction.UPDATED,
-                "Code intermediaire enregistre", "AGENCY_COMPANY_INTERMEDIARY_SAVE");
-        return codeIntermediaire;
-    }
 
     private String nextCompagnieAssuranceCode(String name) {
         String base = Normalizer.normalize(name == null ? "" : name.trim(), Normalizer.Form.NFD)
@@ -1926,30 +1948,6 @@ public class ReferentielController {
         return candidate;
     }
 
-    private String saveAssistanceCodeIntermediaire(CompagnieAssistance compagnie, String value) {
-        Long agenceId = TenantContext.getCurrentAgence();
-        String codeIntermediaire = blankToNull(value);
-        var existing = agenceCompagnieAssistanceRepository
-                .findByAgenceIdAndCompagnieAssistanceId(agenceId, compagnie.getId());
-        var before = existing.map(CompanyCatalogueActivity::state).orElse(null);
-        if (codeIntermediaire == null) {
-            existing.ifPresent(agenceCompagnieAssistanceRepository::delete);
-            if (before != null) catalogueActivity.record(before, null, ActivityAction.DELETED,
-                    "Code intermediaire d'assistance retire", "AGENCY_ASSISTANCE_INTERMEDIARY_REMOVE");
-            return null;
-        }
-        AgenceCompagnieAssistance configuration = existing.orElseGet(() -> AgenceCompagnieAssistance.builder()
-                .agence(agenceRepository.findById(agenceId)
-                        .orElseThrow(() -> new ResourceNotFoundException("Agence", agenceId)))
-                .compagnieAssistance(compagnie)
-                .build());
-        configuration.setCodeIntermediaire(codeIntermediaire);
-        configuration = agenceCompagnieAssistanceRepository.save(configuration);
-        catalogueActivity.record(before, CompanyCatalogueActivity.state(configuration),
-                before == null ? ActivityAction.CREATED : ActivityAction.UPDATED,
-                "Code intermediaire d'assistance enregistre", "AGENCY_ASSISTANCE_INTERMEDIARY_SAVE");
-        return codeIntermediaire;
-    }
 
     private String nextCompagnieAssistanceCode(String name) {
         String base = Normalizer.normalize(name == null ? "" : name.trim(), Normalizer.Form.NFD)

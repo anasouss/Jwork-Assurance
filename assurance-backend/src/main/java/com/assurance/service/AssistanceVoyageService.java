@@ -95,7 +95,7 @@ public class AssistanceVoyageService {
         if (request.getDatesNaissanceAssures() == null || request.getDatesNaissanceAssures().isEmpty()) {
             throw new BadRequestException("Au moins une date de naissance d'assuré est obligatoire");
         }
-        CompagnieAssistance compagnie = compagnieAssistanceRepository.findById(request.getCompagnieAssistanceId())
+        CompagnieAssistance compagnie = compagnieAssistanceRepository.findForProductionById(com.assurance.security.TenantContext.getCurrentAgence(), request.getCompagnieAssistanceId())
                 .filter(item -> Boolean.TRUE.equals(item.getActif()))
                 .orElseThrow(() -> new BadRequestException("Compagnie d'assistance inactive ou introuvable"));
         ProduitAssistance produit = produitAssistanceRepository.findById(request.getProduitAssistanceId())
@@ -151,7 +151,7 @@ public class AssistanceVoyageService {
 
     private AssistanceDraftResponse saveDraftSectionRecord(Long agenceId, Long contratId, String section,
             SaveAssistanceVoyageDraftSectionRequest request) {
-        CompagnieAssistance compagnie = compagnieAssistanceRepository.findById(request.getCompagnieAssistanceId())
+        CompagnieAssistance compagnie = compagnieAssistanceRepository.findForProductionById(agenceId, request.getCompagnieAssistanceId())
                 .filter(item -> Boolean.TRUE.equals(item.getActif()))
                 .orElseThrow(() -> new BadRequestException("Compagnie d'assistance inactive ou introuvable"));
         ProduitAssistance produit = produitAssistanceRepository.findById(request.getProduitAssistanceId())
@@ -261,7 +261,7 @@ public class AssistanceVoyageService {
                 .orElseThrow(() -> new ResourceNotFoundException("Agence", agenceId));
         BrancheAssurance branche = brancheAssuranceRepository.findByCodeIgnoreCase("ASSISTANCE")
                 .orElseThrow(() -> new BadRequestException("La branche Assistance n'est pas configurée"));
-        CompagnieAssistance compagnie = compagnieAssistanceRepository.findById(request.getCompagnieAssistanceId())
+        CompagnieAssistance compagnie = compagnieAssistanceRepository.findForProductionById(agenceId, request.getCompagnieAssistanceId())
                 .filter(item -> Boolean.TRUE.equals(item.getActif()))
                 .orElseThrow(() -> new BadRequestException("Compagnie d'assistance inactive ou introuvable"));
         ProduitAssistance produit = produitAssistanceRepository.findById(request.getProduitAssistanceId())
@@ -532,7 +532,7 @@ public class AssistanceVoyageService {
             throw new BadRequestException("Cette assistance a déjà été quittancée et ne peut plus être modifiée directement");
         }
 
-        CompagnieAssistance compagnie = compagnieAssistanceRepository.findById(request.getCompagnieAssistanceId())
+        CompagnieAssistance compagnie = compagnieAssistanceRepository.findForProductionById(agenceId, request.getCompagnieAssistanceId())
                 .filter(item -> Boolean.TRUE.equals(item.getActif()))
                 .orElseThrow(() -> new BadRequestException("Compagnie d'assistance inactive ou introuvable"));
         ProduitAssistance produit = produitAssistanceRepository.findById(request.getProduitAssistanceId())

@@ -84,7 +84,8 @@ public class ContactCompagnieService {
     public ContactCompagnieResponse create(Long agenceId, Long compagnieId,
                                             UpsertContactCompagnieRequest request) {
         Agence agence = resolveAgence(agenceId);
-        CompagnieAssurance compagnie = resolveCompagnie(compagnieId);
+        CompagnieAssurance compagnie = compagnieRepository.findForProductionById(agenceId, compagnieId)
+                .orElseThrow(() -> new BadRequestException("Compagnie inactive ou non attribuée à cette agence."));
         if (!Boolean.TRUE.equals(compagnie.getActif())) {
             throw new BadRequestException("Impossible d'ajouter un contact à une compagnie inactive.");
         }
@@ -147,11 +148,6 @@ public class ContactCompagnieService {
         requireAgenceId(agenceId);
         return agenceRepository.findById(agenceId)
                 .orElseThrow(() -> new ResourceNotFoundException("Agence", agenceId));
-    }
-
-    private CompagnieAssurance resolveCompagnie(Long compagnieId) {
-        return compagnieRepository.findById(compagnieId)
-                .orElseThrow(() -> new ResourceNotFoundException("Compagnie d'assurance", compagnieId));
     }
 
     private void requireAgenceId(Long agenceId) {

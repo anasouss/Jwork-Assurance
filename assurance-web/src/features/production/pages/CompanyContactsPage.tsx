@@ -52,6 +52,10 @@ export default function CompanyContactsPage() {
     queryFn: () => referenceApi.list("compagnies-assurance"),
     staleTime: 60_000,
   });
+  const productionCompanies = useQuery({
+    queryKey: ["referentiel", "compagnies-assurance/production"],
+    queryFn: () => referenceApi.list("compagnies-assurance/production"),
+  });
   const listParams = useMemo(() => ({
     q: appliedFilters.q.trim() || undefined,
     compagnieId: appliedFilters.compagnieId === "ALL" ? undefined : appliedFilters.compagnieId,
@@ -255,7 +259,7 @@ export default function CompanyContactsPage() {
         open={dialogOpen}
         contact={editing}
         initialCompanyId={appliedFilters.compagnieId === "ALL" ? undefined : appliedFilters.compagnieId}
-        companies={companies.data ?? []}
+        companies={(editing ? companies.data : productionCompanies.data) ?? []}
         saving={save.isPending}
         onOpenChange={(open) => { setDialogOpen(open); if (!open) setEditing(null); }}
         onSubmit={(companyId, request) => save.mutate({ companyId, request })}

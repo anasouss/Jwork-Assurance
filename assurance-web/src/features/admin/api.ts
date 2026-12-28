@@ -2,6 +2,7 @@ import { apiFetch, apiFetchBlob, apiUpload, buildQueryString } from "@/lib/api/b
 import type { ApiResponse } from "@/lib/types";
 import type {
   AdminAgency,
+  AgencyCompanyOption,
   AdminAuditPage,
   AdminAuditOperationPage,
   AdminPermission,
@@ -166,6 +167,12 @@ export const adminApi = {
 
   async permissions() {
     return unwrap(await apiFetch<ApiResponse<AdminPermission[]>>("/api/v1/admin/permissions"));
+  },
+
+  async agencyCompanies(agencyId?: string) {
+    return unwrap(await apiFetch<ApiResponse<AgencyCompanyOption[]>>(
+      `/api/v1/admin/agencies/company-options${buildQueryString({ agencyId })}`,
+    ));
   },
 
   async agencies() {

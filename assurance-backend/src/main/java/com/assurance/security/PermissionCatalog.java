@@ -100,7 +100,12 @@ public final class PermissionCatalog {
         for (String action : actions.split(",")) {
             String code = resource + ":" + action;
             boolean platformOnly = resource.equals("config")
-                    || (resource.equals("agence") && !action.equals("manage-self"));
+                    || (resource.equals("agence") && !action.equals("manage-self"))
+                    || (!action.equals("view") && Set.of("compagnie-assurance", "compagnie-assistance",
+                            "tarif-usage", "produit-assistance", "tarif-assistance", "promo-assistance",
+                            "garantie", "usage", "regle-fiscale", "marque", "carrosserie", "carburant",
+                            "sous-classe", "categorie-transport", "categorie-client", "groupe-usage-attestation")
+                            .contains(resource));
             boolean sensitive = Set.of("delete", "delete-draft", "cancel", "refund", "adjust", "rectify",
                     "recalculate-financial-history", "configure-access", "assign-permissions").contains(action);
             String label = actionLabel(resource, action);

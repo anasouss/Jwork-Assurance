@@ -36,7 +36,8 @@ export default function CompaniesPage() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const permissions = useAuthStore((state) => state.user?.permissions ?? []);
-  const canViewContacts = permissions.includes("contact-compagnie:view");
+  const agencyId = useAuthStore(state => state.user?.agenceId);
+  const canViewContacts = agencyId && permissions.includes("contact-compagnie:view");
   const compagnies = useQuery({
     queryKey: ["referentiel", "compagnies-assurance"],
     queryFn: () => referenceApi.list("compagnies-assurance"),
@@ -172,11 +173,11 @@ export default function CompaniesPage() {
                     <TableRowActions
                       label={`Actions ${compagnie.libelle}`}
                       actions={[
-                        { permission: "convention:view",
+                        ...(agencyId ? [{ permission: "convention:view",
                           label: "Conventions",
                           icon: Handshake,
                           onSelect: () => navigate(`/app/companies/conventions?compagnieId=${compagnie.id}`),
-                        },
+                        }] : []),
                         ...(canViewContacts ? [{
                           label: "Contacts",
                           icon: Users,
@@ -210,17 +211,10 @@ export default function CompaniesPage() {
               <Building2 className="size-5 text-amber-600" />
               {editing ? "Modifier compagnie" : "Ajouter compagnie"}
             </DialogTitle>
-            <DialogDescription>Les champs RC et ICE restent optionnels quand l'information n'est pas disponible.</DialogDescription>
+            <DialogDescription>Cette fiche est commune à toutes les agences. Les affectations et codes intermédiaires se gèrent dans Administration / Agences.</DialogDescription>
           </DialogHeader>
 
           <div className="grid gap-3 md:grid-cols-2">
-            <Field label="Code intermédiaire">
-              <Input
-                value={payload.codeIntermediaire ?? ""}
-                maxLength={80}
-                onChange={(event) => update(setPayload, { codeIntermediaire: event.target.value })}
-              />
-            </Field>
             <Field label="Nom" required>
               <Input value={payload.nom} onChange={(event) => update(setPayload, { nom: event.target.value })} />
             </Field>

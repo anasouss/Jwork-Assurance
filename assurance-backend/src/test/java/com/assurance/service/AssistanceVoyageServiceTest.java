@@ -122,7 +122,7 @@ class AssistanceVoyageServiceTest {
         QuoteAssistanceVoyageRequest request = request(6);
         request.setCodePromo("voyage10");
 
-        when(compagnieAssistanceRepository.findById(10L)).thenReturn(Optional.of(compagnie));
+        when(compagnieAssistanceRepository.findForProductionById(7L, 10L)).thenReturn(Optional.of(compagnie));
         when(produitAssistanceRepository.findById(20L)).thenReturn(Optional.of(produit));
         when(tarifProduitAssistanceService.resolveTravelTarif(produit, request.getDateEffet(), 6, 30))
                 .thenReturn(tarif);
@@ -179,7 +179,7 @@ class AssistanceVoyageServiceTest {
         request.setProduitAssistanceId(20L);
         request.setSouscripteur(person);
 
-        when(compagnieAssistanceRepository.findById(10L)).thenReturn(Optional.of(compagnie));
+        when(compagnieAssistanceRepository.findForProductionById(7L, 10L)).thenReturn(Optional.of(compagnie));
         when(produitAssistanceRepository.findById(20L)).thenReturn(Optional.of(produit));
         when(agenceRepository.findById(7L)).thenReturn(Optional.of(agence));
         when(brancheAssuranceRepository.findByCodeIgnoreCase("ASSISTANCE")).thenReturn(Optional.of(branche));

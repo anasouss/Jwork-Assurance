@@ -39,4 +39,8 @@ public class AgenceCompagnieAssistance extends BaseEntity {
 
     @Column(name = "code_intermediaire", length = 80)
     private String codeIntermediaire;
+
+    @Builder.Default
+    @Column(nullable = false)
+    private Boolean actif = true;
 }

@@ -71,6 +71,7 @@ export const appNavigation: AppNavigationItem[] = [
   { module: "sinistre", title: "Prestataires", url: "/app/sinistre/prestataires", icon: Users },
   { module: "companies", title: "Module compagnies", url: "/app/companies", icon: Building2, exact: true },
   { module: "companies", title: "Liste des compagnies", url: "/app/companies/liste", icon: Building2 },
+  { module: "companies", title: "Compagnies d’assistance", url: "/app/companies/assistance", icon: LifeBuoy, platformOnly: true },
   { module: "companies", title: "Conventions", url: "/app/companies/conventions", icon: Files },
   { module: "companies", title: "Grilles tarifaires", url: "/app/companies/grilles-tarifaires", icon: Calculator },
   { module: "companies", title: "Contacts", url: "/app/companies/contacts", icon: Users },
@@ -99,6 +100,10 @@ export function canSeeNavigationItem(
 ) {
   if (context) {
     if (item.url === "/app" && item.exact && context.platformAdmin && !context.hasAgencyContext) {
+      return true;
+    }
+    if (context.platformAdmin && !context.hasAgencyContext && appModules.includes(item)
+        && (item.url === "/app/companies" || item.url === "/app/production")) {
       return true;
     }
     const agencyRequired = item.requiresAgencyContext || routeRequiresAgencyContext(item.url);
@@ -141,6 +146,10 @@ export function firstAccessibleAgencyPath(
 }
 
 export function routeRequiresAgencyContext(pathname: string) {
+  if (["/app/companies/liste", "/app/companies/assistance", "/app/companies/assistance/produits", "/app/companies/grilles-tarifaires"].includes(pathname)
+      || (pathname.startsWith("/app/production/parametres") && !pathname.endsWith("/pieces-jointes"))) {
+    return false;
+  }
   return ["/app/production", "/app/sinistre", "/app/companies", "/app/crm", "/app/compta"]
     .some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
 }

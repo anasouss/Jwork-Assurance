@@ -68,7 +68,7 @@ export default function AssistanceAutomobileCreationPage() {
     queryFn: () => contractApi.getContrat(contratId!),
     enabled: loadingExisting,
   });
-  const companies = useReference("compagnies-assistance");
+  const companies = useReference("compagnies-assistance/production");
   const cities = useReference("villes");
   const categories = useReference("categories-client");
   const usages = useReference("usages");

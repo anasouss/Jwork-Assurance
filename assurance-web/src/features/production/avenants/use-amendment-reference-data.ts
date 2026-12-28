@@ -8,8 +8,8 @@ export function useAmendmentReferenceData(grilleTarifaireId?: string) {
     queryFn: () => referenceApi.list("usages"),
   });
   const compagnies = useQuery({
-    queryKey: referenceKeys.list("compagnies-assurance"),
-    queryFn: () => referenceApi.list("compagnies-assurance"),
+    queryKey: referenceKeys.list("compagnies-assurance/production"),
+    queryFn: () => referenceApi.list("compagnies-assurance/production"),
   });
   const marques = useQuery({
     queryKey: referenceKeys.list("marques"),
@@ -32,8 +32,8 @@ export function useAmendmentReferenceData(grilleTarifaireId?: string) {
     queryFn: () => referenceApi.list("categories-transport"),
   });
   const compagniesAssistance = useQuery({
-    queryKey: referenceKeys.list("compagnies-assistance"),
-    queryFn: () => referenceApi.list("compagnies-assistance"),
+    queryKey: referenceKeys.list("compagnies-assistance/production"),
+    queryFn: () => referenceApi.list("compagnies-assistance/production"),
   });
   const produitsAssistance = useQuery({
     queryKey: referenceKeys.list("produits-assistance"),

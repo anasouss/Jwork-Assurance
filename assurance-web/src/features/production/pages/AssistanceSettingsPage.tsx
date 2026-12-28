@@ -187,13 +187,9 @@ export default function AssistanceSettingsPage() {
               <Ambulance className="size-5 text-amber-600" />
               {editingCompany ? "Modifier compagnie assistance" : "Ajouter compagnie assistance"}
             </DialogTitle>
-            <DialogDescription>Ces compagnies alimentent le choix assistance dans les contrats.</DialogDescription>
+            <DialogDescription>Cette fiche est commune à toutes les agences. Les affectations et codes intermédiaires se gèrent dans Administration / Agences.</DialogDescription>
           </DialogHeader>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Code intermédiaire">
-              <Input value={companyPayload.codeIntermediaire ?? ""} maxLength={80}
-                onChange={(event) => setCompanyPayload((current) => ({ ...current, codeIntermediaire: event.target.value }))} />
-            </Field>
             <Field label="Nom" required>
               <Input value={companyPayload.nom} onChange={(event) => setCompanyPayload((current) => ({ ...current, nom: event.target.value }))} />
             </Field>

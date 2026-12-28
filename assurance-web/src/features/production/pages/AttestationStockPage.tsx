@@ -128,6 +128,10 @@ function AttestationStockDashboardPage() {
     queryKey: referenceKeys.list("compagnies-assurance"),
     queryFn: () => referenceApi.list("compagnies-assurance"),
   });
+  const productionCompanies = useQuery({
+    queryKey: ["referentiel", "compagnies-assurance/production"],
+    queryFn: () => referenceApi.list("compagnies-assurance/production"),
+  });
   const groupes = useQuery({
     queryKey: referenceKeys.list("groupes-usage-attestation"),
     queryFn: () => referenceApi.list("groupes-usage-attestation"),
@@ -244,7 +248,7 @@ function AttestationStockDashboardPage() {
           <div className="flex flex-wrap items-center justify-end gap-2">
             {canConfigure && <AttestationThresholdsDialog
               form={seuilForm}
-              compagnies={compagnies.data ?? []}
+              compagnies={productionCompanies.data ?? []}
               groupes={groupes.data ?? []}
               seuils={seuils}
               pending={saveSeuil.isPending}
@@ -363,6 +367,10 @@ function AttestationWorkflowPage({ source }: { source: LivraisonSource }) {
   const compagnies = useQuery({
     queryKey: referenceKeys.list("compagnies-assurance"),
     queryFn: () => referenceApi.list("compagnies-assurance"),
+  });
+  const productionCompanies = useQuery({
+    queryKey: ["referentiel", "compagnies-assurance/production"],
+    queryFn: () => referenceApi.list("compagnies-assurance/production"),
   });
   const groupes = useQuery({
     queryKey: referenceKeys.list("groupes-usage-attestation"),
@@ -645,7 +653,7 @@ function AttestationWorkflowPage({ source }: { source: LivraisonSource }) {
         open={createOpen}
         source={source}
         form={createForm}
-        compagnies={compagnies.data ?? []}
+        compagnies={productionCompanies.data ?? []}
         groupes={groupes.data ?? []}
         groupesDisponibles={groupesCreation}
         pending={createLivraison.isPending}

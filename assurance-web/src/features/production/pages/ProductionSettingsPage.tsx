@@ -82,7 +82,9 @@ const settings = [
 
 export default function ProductionSettingsPage() {
   const permissions = useAuthStore((state) => state.user?.permissions ?? []);
-  const visibleSettings = settings.filter(item => canAccessPath(permissions, item.href));
+  const agencyId = useAuthStore(state => state.user?.agenceId);
+  const visibleSettings = settings.filter(item => (agencyId || !item.href.endsWith("/pieces-jointes"))
+    && canAccessPath(permissions, item.href));
   return (
     <div className="grid gap-5">
       <div>

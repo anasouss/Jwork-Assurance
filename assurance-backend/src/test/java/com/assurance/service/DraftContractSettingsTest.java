@@ -85,7 +85,7 @@ class DraftContractSettingsTest {
         request.setCompagnieAssuranceId(2L);
         request.setDateEffet(originalStart.plusYears(1));
         request.setDateEcheance(originalStart.plusYears(2).minusDays(1));
-        when(companies.findById(2L)).thenReturn(Optional.of(company));
+        when(companies.findForProductionById(1L, 2L)).thenReturn(Optional.of(company));
         when(vehicles.findActiveByContratIdOrderByCreatedAtAsc(10L)).thenReturn(List.of(vehicle));
     }
 

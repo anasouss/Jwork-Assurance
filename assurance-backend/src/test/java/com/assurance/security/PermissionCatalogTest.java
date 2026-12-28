@@ -11,6 +11,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 class PermissionCatalogTest {
 
     @Test
+    void legacyGrantsCannotGiveAnAgencyControlOfTheSharedCatalogue() {
+        var grants = Set.of(Permission.builder().code("compagnie-assurance:update").build(),
+                Permission.builder().code("tarif-usage:adjust").build(),
+                Permission.builder().code("tarif-usage:view").build());
+        var local = Role.builder().code("SUPER_ADMIN").agence(new com.assurance.entity.Agence()).permissions(grants).build();
+        assertThat(local.getPermissionCodes()).containsExactly("tarif-usage:view");
+        assertThat(local.hasPermission("compagnie-assurance:update")).isFalse();
+        var platform = Role.builder().code("SUPER_ADMIN").permissions(grants).build();
+        assertThat(platform.getPermissionCodes()).hasSize(3);
+    }
+
+    @Test
     void catalogueUsesExactlyTheSixBusinessModulesAndUniqueCodes() {
         var definitions = PermissionCatalog.definitions();
         assertThat(definitions).extracting(PermissionCatalog.Definition::code).doesNotHaveDuplicates();

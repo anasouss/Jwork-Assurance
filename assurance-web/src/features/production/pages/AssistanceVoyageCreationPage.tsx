@@ -87,8 +87,8 @@ export default function AssistanceVoyageCreationPage() {
   });
 
   const companies = useQuery({
-    queryKey: ["referentiel", "compagnies-assistance", "travel-contract"],
-    queryFn: () => referenceApi.list("compagnies-assistance"),
+    queryKey: ["referentiel", "compagnies-assistance/production", "travel-contract"],
+    queryFn: () => referenceApi.list("compagnies-assistance/production"),
     staleTime: 60_000,
   });
   const products = useQuery({

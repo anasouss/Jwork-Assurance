@@ -63,6 +63,7 @@ public class AdminService {
     private final AcquisitionClientService acquisitionClientService;
     private final DomaineInterventionSinistreService providerDomains;
     private final TresorerieService tresorerieService;
+    private final AgencyCompanyService agencyCompanies;
     private final BusinessActivityRecorder activityRecorder;
 
     @Transactional(readOnly = true)
@@ -417,6 +418,7 @@ public class AdminService {
             role.setSystemRole(Boolean.TRUE.equals(request.getSystemRole()));
         }
         Set<Long> currentPermissionIds = role.getPermissions().stream()
+                .filter(permission -> !Boolean.TRUE.equals(permission.getSuperAdminOnly()))
                 .filter(permission -> com.assurance.security.PermissionCatalog.contains(permission.getCode()))
                 .map(Permission::getId).collect(java.util.stream.Collectors.toSet());
         Set<Long> requestedPermissionIds = request.getPermissionIds() == null ? Set.of() : request.getPermissionIds();
@@ -480,9 +482,18 @@ public class AdminService {
         return agenceRepository.findAllByOrderByNomAsc().stream().map(AdminAgenceResponse::from).toList();
     }
 
+    @Transactional(readOnly = true)
+    public List<AgencyCompanyService.Option> companyOptions(Long agencyId) {
+        Utilisateur actor = currentUser();
+        requirePlatformAdmin(actor);
+        if (agencyId != null) managedAgency(actor, agencyId);
+        return agencyCompanies.options(agencyId);
+    }
+
     @Transactional
     public AdminAgenceResponse createAgency(UpsertAgenceRequest request) {
         Utilisateur actor = currentUser();
+        requirePlatformAdmin(actor);
         requireAny(actor, "agence:create", "config:manage");
         if (agenceRepository.existsByCodeIgnoreCase(request.getCode())) {
             throw new BadRequestException("Code agence deja utilise");
@@ -508,6 +519,7 @@ public class AdminService {
             Agence created = agenceRepository.save(agence);
             acquisitionClientService.provisionDefaultOrigins(created.getId());
             providerDomains.seedDefaults(created);
+            if (request.getCompagnies() != null) agencyCompanies.apply(created, request.getCompagnies());
             return created;
         }, created -> {
             ActivityCommand command = AdministrationActivity.agency(created, null, ActivityAction.CREATED, "Agence créée", "AGENCY_CREATE");
@@ -527,6 +539,11 @@ public class AdminService {
         Agence agence = managedAgency(actor, id);
         Map<String, String> before = AdministrationActivity.agencySnapshot(agence);
         boolean managesPlatformAgencies = can(actor, "agence:update") || can(actor, "config:manage");
+        if (request.getCompagnies() != null) {
+            requirePlatformAdmin(actor);
+            requireAny(actor, "agence:update", "config:manage");
+            agencyCompanies.apply(agence, request.getCompagnies());
+        }
         if (managesPlatformAgencies) {
             if (agenceRepository.existsByCodeIgnoreCaseAndIdNot(request.getCode(), id)) {
                 throw new BadRequestException("Code agence deja utilise");
@@ -759,7 +776,9 @@ public class AdminService {
         if (role.getAgence() != null && !role.getAgence().getId().equals(agence.getId())) {
             throw new BadRequestException("Le role ne correspond pas a l'agence");
         }
-        validateDelegatedPermissions(actor, role.getPermissions());
+        validateDelegatedPermissions(actor, role.getPermissions().stream()
+                .filter(permission -> !Boolean.TRUE.equals(permission.getSuperAdminOnly()))
+                .collect(java.util.stream.Collectors.toSet()));
         return role;
     }
 

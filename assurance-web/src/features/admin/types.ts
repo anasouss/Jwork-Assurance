@@ -150,7 +150,20 @@ export type UpsertAdminRoleRequest = {
   permissionIds: string[];
 };
 
+export type AgencyCompanyAssignment = {
+  compagnieId: string;
+  assistance: boolean;
+  actif: boolean;
+  codeIntermediaire?: string | null;
+};
+
+export type AgencyCompanyOption = AgencyCompanyAssignment & {
+  nom: string;
+  disponible: boolean;
+};
+
 export type UpsertAdminAgencyRequest = {
+  compagnies?: AgencyCompanyAssignment[];
   code: string;
   nom: string;
   adresse?: string;

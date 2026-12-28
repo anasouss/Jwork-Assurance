@@ -114,7 +114,7 @@ export function useContratCreationForm(
       dateReference: dateEffet,
     }),
     garanties: useReference("garanties"),
-    compagnies: useReference("compagnies-assurance"),
+    compagnies: useReference("compagnies-assurance/production"),
     conventions: useReference("conventions"),
     grilles: useReference("grilles-tarifaires"),
     villes: useReference("villes"),

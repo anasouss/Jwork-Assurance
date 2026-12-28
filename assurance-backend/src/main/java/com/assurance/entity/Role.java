@@ -57,14 +57,20 @@ public class Role extends BaseEntity {
     @Builder.Default
     private Set<Permission> permissions = new HashSet<>();
 
+    private boolean availableToRole(String permissionCode) {
+        var definition = com.assurance.security.PermissionCatalog.find(permissionCode);
+        return definition != null && (!definition.superAdminOnly()
+                || (agence == null && "SUPER_ADMIN".equalsIgnoreCase(code)));
+    }
+
     public boolean hasPermission(String code) {
-        return com.assurance.security.PermissionCatalog.contains(code)
+        return availableToRole(code)
                 && permissions.stream().anyMatch(permission -> permission.getCode().equals(code));
     }
 
     public Set<String> getPermissionCodes() {
         return permissions.stream().map(Permission::getCode)
-                .filter(com.assurance.security.PermissionCatalog::contains)
+                .filter(this::availableToRole)
                 .collect(Collectors.toSet());
     }
 }

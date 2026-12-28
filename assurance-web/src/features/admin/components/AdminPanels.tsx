@@ -3000,6 +3000,15 @@ export function AgenciesPanel({
   const [editing, setEditing] = useState<AdminAgency | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [form, setForm] = useState<UpsertAdminAgencyRequest>(emptyAgency());
+  const manageCompanies = editing ? canEditPlatformFields : canCreate;
+  const companies = useQuery({
+    queryKey: ["admin", "agency-companies", editing?.id ?? "new"],
+    queryFn: () => adminApi.agencyCompanies(editing?.id),
+    enabled: dialogOpen && manageCompanies,
+    refetchOnWindowFocus: false,
+    gcTime: 0,
+  });
+  const companyLoading = manageCompanies && (!companies.data || companies.isError || companies.isFetching);
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const [removeLogo, setRemoveLogo] = useState(false);
   const [signatureFile, setSignatureFile] = useState<File | null>(null);
@@ -3045,6 +3054,7 @@ export function AgenciesPanel({
       setDialogOpen(false);
       setEditing(null);
       await queryClient.invalidateQueries({ queryKey: ["admin", "agencies"] });
+      await queryClient.invalidateQueries({ queryKey: ["referentiel"] });
       onChanged();
       toast.success("Agence enregistrée");
     },
@@ -3215,9 +3225,58 @@ export function AgenciesPanel({
             </label>
             </div>
           </div>
+          {manageCompanies && (
+            <section className="min-w-0 space-y-3 border-t pt-4">
+              <h3 className="font-semibold">Compagnies autorisées en production</h3>
+              {companies.isError ? (
+                <div role="alert" className="flex items-center gap-3 text-sm text-destructive">
+                  Chargement impossible.
+                  <Button variant="outline" onClick={() => companies.refetch()}>Réessayer</Button>
+                </div>
+              ) : companyLoading ? <p className="text-sm text-muted-foreground">Chargement des compagnies…</p> :
+                [false, true].map(assistance => {
+                  const options = (companies.data ?? []).filter(option => option.assistance === assistance);
+                  const rows = options.map(option => ({
+                    ...option,
+                    ...form.compagnies?.find(item => item.assistance === assistance && item.compagnieId === option.compagnieId),
+                  }));
+                  return (
+                    <fieldset key={String(assistance)} className="min-w-0" disabled={save.isPending}>
+                      <legend className="mb-2 text-sm font-medium">
+                        {assistance ? "Assistance" : "Assurance"} ({rows.filter(row => row.actif && row.disponible).length}/{rows.length})
+                      </legend>
+                      <div className="divide-y rounded-md border">
+                        {rows.length === 0 && <p className="p-3 text-sm text-muted-foreground">Aucune compagnie.</p>}
+                        {rows.map(({ compagnieId, nom, disponible, actif, codeIntermediaire }) => {
+                          const updateCompany = (enabled: boolean, code?: string | null) => setForm(current => ({
+                            ...current,
+                            compagnies: [
+                              ...(current.compagnies ?? []).filter(item => item.assistance !== assistance || item.compagnieId !== compagnieId),
+                              { compagnieId, assistance, actif: enabled, codeIntermediaire: code },
+                            ],
+                          }));
+                          return (
+                            <div key={compagnieId} className="grid items-center gap-2 px-3 py-2 sm:grid-cols-[minmax(0,1fr)_14rem]">
+                              <label className="flex min-w-0 items-center gap-2 text-sm">
+                                <Checkbox checked={actif} disabled={!disponible && !actif}
+                                  onCheckedChange={value => updateCompany(value === true, codeIntermediaire)} />
+                                <span className="break-words">{nom}{!disponible && " (inactive)"}</span>
+                              </label>
+                              <Input disabled={!actif || !disponible} maxLength={80}
+                                aria-label={`Code intermédiaire : ${nom}`} placeholder="Code intermédiaire"
+                                value={codeIntermediaire ?? ""} onChange={event => updateCompany(actif, event.target.value)} />
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </fieldset>
+                  );
+                })}
+            </section>
+          )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setDialogOpen(false)}>Annuler</Button>
-            <Button onClick={() => save.mutate()} disabled={save.isPending}>Enregistrer</Button>
+            <Button onClick={() => save.mutate()} disabled={save.isPending || companyLoading}>Enregistrer</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

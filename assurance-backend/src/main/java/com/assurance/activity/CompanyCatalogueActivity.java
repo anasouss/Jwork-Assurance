@@ -43,14 +43,16 @@ public final class CompanyCatalogueActivity {
     public static State state(AgenceCompagnieAssurance configuration) {
         return new State(configuration.getAgence().getId(), ActivityReference.of(ActivityRecordType.AGENCE_COMPAGNIE_ASSURANCE,
                 configuration.getId(), "Code intermédiaire - " + configuration.getCompagnieAssurance().getNom()),
-                new ActivityValues().put("Code intermédiaire", configuration.getCodeIntermediaire()).snapshot(),
+                new ActivityValues().put("Autorisée", configuration.getActif())
+                        .put("Code intermédiaire", configuration.getCodeIntermediaire()).snapshot(),
                 List.of(insuranceCompany(configuration.getCompagnieAssurance())), null);
     }
 
     public static State state(AgenceCompagnieAssistance configuration) {
         return new State(configuration.getAgence().getId(), ActivityReference.of(ActivityRecordType.AGENCE_COMPAGNIE_ASSISTANCE,
                 configuration.getId(), "Code intermédiaire - " + configuration.getCompagnieAssistance().getNom()),
-                new ActivityValues().put("Code intermédiaire", configuration.getCodeIntermediaire()).snapshot(),
+                new ActivityValues().put("Autorisée", configuration.getActif())
+                        .put("Code intermédiaire", configuration.getCodeIntermediaire()).snapshot(),
                 List.of(assistanceCompany(configuration.getCompagnieAssistance())), null);
     }
 

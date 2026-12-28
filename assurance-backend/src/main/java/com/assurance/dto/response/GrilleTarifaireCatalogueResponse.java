@@ -13,6 +13,7 @@ public class GrilleTarifaireCatalogueResponse {
     private String libelle;
     private String description;
     private Boolean actif;
+    private boolean commune;
     private Long compagnieAssuranceId;
     private String compagnieAssuranceCode;
     private String compagnieAssuranceLibelle;

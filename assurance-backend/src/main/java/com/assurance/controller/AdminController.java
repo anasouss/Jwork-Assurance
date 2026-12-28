@@ -204,6 +204,13 @@ public class AdminController {
         return ResponseEntity.ok(ApiResponse.success(adminService.listAgencies()));
     }
 
+    @GetMapping("/agencies/company-options")
+    @PreAuthorize("hasAnyAuthority('PERM_agence:create', 'PERM_agence:update', 'PERM_config:manage')")
+    public ResponseEntity<ApiResponse<List<com.assurance.service.AgencyCompanyService.Option>>> companyOptions(
+            @RequestParam(required = false) Long agencyId) {
+        return ResponseEntity.ok(ApiResponse.success(adminService.companyOptions(agencyId)));
+    }
+
     @PostMapping("/agencies")
     @PreAuthorize("hasAnyAuthority('PERM_agence:create', 'PERM_config:manage')")
     public ResponseEntity<ApiResponse<AdminAgenceResponse>> createAgency(@Valid @RequestBody UpsertAgenceRequest request) {

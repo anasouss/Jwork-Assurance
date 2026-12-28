@@ -23,8 +23,8 @@ export default function ContratCreationPage() {
   const [categorieClientId, setCategorieClientId] = useState("");
   const form = useContratCreationForm((typeContrat || "PARTICULIER") as TypeContrat, undefined, { prospectionMode });
   const assistanceCompanies = useQuery({
-    queryKey: ["referentiel", "compagnies-assistance", "entry"],
-    queryFn: () => referenceApi.list("compagnies-assistance"),
+    queryKey: ["referentiel", "compagnies-assistance/production", "entry"],
+    queryFn: () => referenceApi.list("compagnies-assistance/production"),
     staleTime: 60_000,
   });
   const assistanceProducts = useQuery({

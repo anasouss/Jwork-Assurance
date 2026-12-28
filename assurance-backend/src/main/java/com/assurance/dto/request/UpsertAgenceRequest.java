@@ -33,4 +33,11 @@ public class UpsertAgenceRequest {
 
     @NotNull
     private StatutAgence statut = StatutAgence.ACTIVE;
+
+    @jakarta.validation.Valid
+    private java.util.List<@NotNull CompanyAssignment> compagnies;
+
+    public record CompanyAssignment(@NotNull Boolean assistance, @NotNull Long compagnieId,
+            @NotNull Boolean actif, @jakarta.validation.constraints.Size(max = 80) String codeIntermediaire) {
+    }
 }

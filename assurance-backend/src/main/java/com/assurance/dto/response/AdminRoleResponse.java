@@ -31,6 +31,7 @@ public class AdminRoleResponse {
                 .description(role.getDescription())
                 .systemRole(role.getSystemRole())
                 .permissionIds(role.getPermissions().stream()
+                        .filter(permission -> !Boolean.TRUE.equals(permission.getSuperAdminOnly()))
                         .filter(permission -> com.assurance.security.PermissionCatalog.contains(permission.getCode()))
                         .map(Permission::getId).collect(Collectors.toSet()))
                 .permissionCodes(role.getPermissionCodes())

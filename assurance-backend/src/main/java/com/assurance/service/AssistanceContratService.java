@@ -104,7 +104,11 @@ public class AssistanceContratService {
                 .filter(java.util.Objects::nonNull)
                 .map(Usage::getId)
                 .collect(Collectors.toSet());
+        var providers = compagnieAssistanceRepository.findForProduction(agenceId);
+        Set<Long> providerIds = providers.stream().map(CompagnieAssistance::getId).collect(Collectors.toSet());
         List<AssistanceContratContextResponse.ProduitAssistanceOption> produits = produitAssistanceRepository.findAll().stream()
+                .filter(produit -> produit.getCompagnieAssistance() != null
+                        && providerIds.contains(produit.getCompagnieAssistance().getId()))
                 .filter(produit -> Boolean.TRUE.equals(produit.getActif()))
                 .filter(produit -> TYPE_ASSISTANCE_AUTOMOBILE.equalsIgnoreCase(produit.getType()))
                 .filter(produit -> produit.getCategorieClient() == null
@@ -133,7 +137,7 @@ public class AssistanceContratService {
                 .categorieClientId(categorieClientId)
                 .vehiculesEligibles(vehiculesEligibles.stream().map(this::toVehiculeOption).toList())
                 .assistances(activeAssistances.stream().map(this::toResponse).toList())
-                .compagnies(compagnieAssistanceRepository.findAll().stream()
+                .compagnies(providers.stream()
                         .filter(compagnie -> Boolean.TRUE.equals(compagnie.getActif()))
                         .sorted(Comparator.comparing(CompagnieAssistance::getNom, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)))
                         .map(compagnie -> AssistanceContratContextResponse.CompagnieAssistanceOption.builder()
@@ -303,8 +307,9 @@ public class AssistanceContratService {
         if (request.getCompagnieAssistanceId() == null || request.getProduitAssistanceId() == null) {
             throw new BadRequestException("La compagnie et le produit d'assistance sont obligatoires");
         }
-        CompagnieAssistance compagnie = compagnieAssistanceRepository.findById(request.getCompagnieAssistanceId())
-                .orElseThrow(() -> new ResourceNotFoundException("CompagnieAssistance", request.getCompagnieAssistanceId()));
+        CompagnieAssistance compagnie = compagnieAssistanceRepository.findForProductionById(
+                        contrat.getAgence().getId(), request.getCompagnieAssistanceId())
+                .orElseThrow(() -> new BadRequestException("Compagnie d’assistance inactive ou non attribuée à cette agence."));
         ProduitAssistance produit = produitAssistanceRepository.findById(request.getProduitAssistanceId())
                 .orElseThrow(() -> new ResourceNotFoundException("ProduitAssistance", request.getProduitAssistanceId()));
         if (!Boolean.TRUE.equals(compagnie.getActif()) || !Boolean.TRUE.equals(produit.getActif())) {

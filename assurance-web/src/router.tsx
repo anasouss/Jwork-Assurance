@@ -403,6 +403,20 @@ export const router = createBrowserRouter([
         lazy: lazyRoute(() => import("@/features/production/pages/AssistanceProductsSettingsPage")),
       },
       {
+        path: "platform/admin",
+        lazy: lazyRoute(() => import("@/features/admin/pages/PlatformAdminLayout")),
+        children: [
+          { index: true, lazy: lazyRoute(() => import("@/features/admin/pages/AdminIndexPage")) },
+          { path: "utilisateurs", lazy: lazyRoute(() => import("@/features/admin/pages/AdminUsersPage")) },
+          { path: "roles", lazy: lazyRoute(() => import("@/features/admin/pages/AdminRolesPage")) },
+          { path: "roles/:roleId", lazy: lazyRoute(() => import("@/features/admin/pages/AdminRolesPage")) },
+          { path: "audit", lazy: lazyRoute(() => import("@/features/admin/pages/AdminAuditPage")) },
+          { path: "activite", lazy: lazyRoute(() => import("@/features/admin/pages/AdminActivityPage")) },
+          { path: "agences", lazy: lazyRoute(() => import("@/features/admin/pages/AdminAgenciesPage")) },
+          { path: "administrateurs-plateforme", lazy: lazyRoute(() => import("@/features/admin/pages/PlatformAdminsPage")) },
+        ],
+      },
+      {
         path: "admin",
         lazy: lazyRoute(() => import("@/features/admin/pages/AdminLayout")),
         children: [
@@ -413,8 +427,8 @@ export const router = createBrowserRouter([
           { path: "audit", lazy: lazyRoute(() => import("@/features/admin/pages/AdminAuditPage")) },
           { path: "activite", lazy: lazyRoute(() => import("@/features/admin/pages/AdminActivityPage")) },
           { path: "agence", lazy: lazyRoute(() => import("@/features/admin/pages/AdminAgenciesPage")) },
-          { path: "agences", lazy: lazyRoute(() => import("@/features/admin/pages/AdminAgenciesPage")) },
-          { path: "administrateurs-plateforme", lazy: lazyRoute(() => import("@/features/admin/pages/PlatformAdminsPage")) },
+          { path: "agences", element: <Navigate to="/app/admin/agence" replace /> },
+          { path: "administrateurs-plateforme", element: <Navigate to="/app/admin" replace /> },
         ],
       },
       {

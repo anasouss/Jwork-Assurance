@@ -14,7 +14,11 @@ export default function AdminAgenciesPage() {
     staleTime: 60_000,
     enabled: access.canAccessAgencySettings,
   });
-  const expectedPath = `/app/admin/${access.agencySection}`;
+  const expectedPath = `${access.basePath}/${access.agencySection}`;
+  if (agencies.isError) return <div role="alert" className="text-sm text-destructive">
+    {agencies.error.message}
+    <button className="ml-3 underline" onClick={() => agencies.refetch()}>Réessayer</button>
+  </div>;
 
   if (!access.canAccessAgencySettings) return <Navigate to={access.defaultPath} replace />;
   if (pathname !== expectedPath) return <Navigate to={expectedPath} replace />;

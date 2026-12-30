@@ -15,7 +15,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { appModules, canSeeNavigationItem, moduleActiveClass, moduleForPath, moduleLandingPath, moduleTitle } from "@/components/app-navigation";
+import { appModules, canSeeNavigationItem, moduleActiveClass, moduleForPath, moduleLandingPath, moduleTitle, platformSection } from "@/components/app-navigation";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -49,6 +49,7 @@ export function AppHeader() {
     .toUpperCase();
   const agencyContext = hasAgencyContext(user);
   const platformAdmin = isPlatformAdmin(user);
+  const platform = platformAdmin && !agencyContext;
 
   return (
     <header className="sticky top-0 z-20 flex min-h-16 shrink-0 items-center border-b bg-card/95 px-3 backdrop-blur supports-[backdrop-filter]:bg-card/90 sm:px-4">
@@ -56,11 +57,21 @@ export function AppHeader() {
         <div className="flex min-w-0 items-center gap-2">
           <SidebarTrigger className="-ms-1" />
           <div className="min-w-0 lg:hidden">
-            <div className="truncate text-sm font-semibold">{activeModuleTitle}</div>
+            <div className="truncate text-sm font-semibold">{platform ? "Plateforme" : activeModuleTitle}</div>
           </div>
         </div>
 
-        <nav className="hidden min-w-0 items-center justify-center gap-1 overflow-x-auto lg:flex">
+        {platform ? (
+          <nav aria-label="Fil d’Ariane" className="hidden items-center gap-3 text-sm lg:flex">
+            <Link to="/app/platform" className="flex items-center gap-2 font-medium hover:text-primary">
+              <Globe2 className="size-4 text-primary" />Plateforme
+            </Link>
+            <span className="text-muted-foreground">/</span>
+            <span>{platformSection(pathname)?.label ?? activeModuleTitle}</span>
+            {pathname.startsWith("/app/production/parametres/") &&
+              <Link className="border-l pl-3 text-primary hover:underline" to="/app/production/parametres">Paramètres de production</Link>}
+          </nav>
+        ) : <nav className="hidden min-w-0 items-center justify-center gap-1 overflow-x-auto lg:flex">
           {appModules
             .filter((item) => canSeeNavigationItem(item, permissions, {
               platformAdmin,
@@ -101,10 +112,10 @@ export function AppHeader() {
                 </NavLink>
               );
             })}
-        </nav>
+        </nav>}
 
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
-          {platformAdmin ? (
+          {platformAdmin && agencyContext ? (
             <div className="hidden h-9 items-center gap-2 rounded-md border bg-muted/30 px-2.5 text-xs font-medium sm:flex">
               {agencyContext ? (
                 <Building2 className="size-4 text-emerald-600" />

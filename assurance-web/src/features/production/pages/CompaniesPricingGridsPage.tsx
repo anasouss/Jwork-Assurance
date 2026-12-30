@@ -152,7 +152,7 @@ export default function CompaniesPricingGridsPage() {
           <Input
             className="min-w-0 flex-[1_1_300px] sm:max-w-xl"
             aria-label="Rechercher une grille tarifaire"
-            placeholder="Grille, compagnie ou convention"
+            placeholder={agencyId ? "Grille, compagnie ou convention" : "Grille ou compagnie"}
             value={draftFilters.query}
             onChange={(event) => setDraftFilters((current) => ({ ...current, query: event.target.value }))}
             onKeyDown={(event) => { if (event.key === "Enter") applyFilters(); }}
@@ -173,7 +173,7 @@ export default function CompaniesPricingGridsPage() {
               ))}
             </SelectContent>
           </Select>
-          <Select value={draftFilters.conventionId} onValueChange={(value) => setDraftFilters((current) => ({ ...current, conventionId: value }))}>
+          {agencyId && <Select value={draftFilters.conventionId} onValueChange={(value) => setDraftFilters((current) => ({ ...current, conventionId: value }))}>
             <SelectTrigger className="w-full sm:w-56"><SelectValue placeholder="Convention" /></SelectTrigger>
             <SelectContent>
               <SelectItem value={ALL}>Toutes les conventions</SelectItem>
@@ -183,7 +183,7 @@ export default function CompaniesPricingGridsPage() {
                 </SelectItem>
               ))}
             </SelectContent>
-          </Select>
+          </Select>}
           <Select value={draftFilters.usageId} onValueChange={(value) => setDraftFilters((current) => ({ ...current, usageId: value }))}>
             <SelectTrigger className="w-full sm:w-52"><SelectValue placeholder="Usage" /></SelectTrigger>
             <SelectContent>
@@ -227,7 +227,7 @@ export default function CompaniesPricingGridsPage() {
               <TableRow className="hover:bg-amber-600">
                 <SortableTableHead column="grid" activeColumn={sort.column} direction={sort.direction} onSort={(column) => setSort((current) => nextTableSort(current, column))}>Grille</SortableTableHead>
                 <SortableTableHead column="company" activeColumn={sort.column} direction={sort.direction} onSort={(column) => setSort((current) => nextTableSort(current, column))}>Compagnie</SortableTableHead>
-                <SortableTableHead column="conventions" activeColumn={sort.column} direction={sort.direction} onSort={(column) => setSort((current) => nextTableSort(current, column))}>Conventions</SortableTableHead>
+                {agencyId && <SortableTableHead column="conventions" activeColumn={sort.column} direction={sort.direction} onSort={(column) => setSort((current) => nextTableSort(current, column))}>Conventions</SortableTableHead>}
                 <SortableTableHead column="usages" activeColumn={sort.column} direction={sort.direction} onSort={(column) => setSort((current) => nextTableSort(current, column))}>Usages configurés</SortableTableHead>
                 <SortableTableHead column="configuration" activeColumn={sort.column} direction={sort.direction} onSort={(column) => setSort((current) => nextTableSort(current, column))}>Configuration</SortableTableHead>
                 <SortableTableHead column="status" activeColumn={sort.column} direction={sort.direction} onSort={(column) => setSort((current) => nextTableSort(current, column))}>Statut</SortableTableHead>
@@ -235,7 +235,7 @@ export default function CompaniesPricingGridsPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {catalogue.isLoading ? <TableRowsSkeleton rows={6} colSpan={canManage ? 7 : 6} /> : null}
+              {catalogue.isLoading ? <TableRowsSkeleton rows={6} colSpan={5 + Number(Boolean(agencyId)) + Number(canManage)} /> : null}
               {sortedCatalogue.map((grille) => (
                 <TableRow key={grille.id}>
                   <TableCell className="min-w-56">
@@ -246,11 +246,11 @@ export default function CompaniesPricingGridsPage() {
                     <div className="font-medium">{grille.compagnieAssuranceLibelle}</div>
                     <div className="text-xs text-muted-foreground">{grille.compagnieAssuranceCode || "-"}</div>
                   </TableCell>
-                  <TableCell className="max-w-72">
+                  {agencyId && <TableCell className="max-w-72">
                     <ReferenceList values={grille.conventions.map((convention) => (
                       convention.code ? `${convention.code} - ${convention.libelle}` : convention.libelle
                     ))} empty="Non utilisée" />
-                  </TableCell>
+                  </TableCell>}
                   <TableCell className="max-w-72">
                     <ReferenceList values={grille.usages.map((usage) => (
                       usage.code ? `${usage.code} - ${usage.libelle}` : usage.libelle
@@ -278,7 +278,7 @@ export default function CompaniesPricingGridsPage() {
               ))}
               {!catalogue.isLoading && (catalogue.data?.length ?? 0) === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={canManage ? 7 : 6} className="py-10 text-center text-muted-foreground">
+                  <TableCell colSpan={5 + Number(Boolean(agencyId)) + Number(canManage)} className="py-10 text-center text-muted-foreground">
                     Aucune grille ne correspond aux filtres.
                   </TableCell>
                 </TableRow>

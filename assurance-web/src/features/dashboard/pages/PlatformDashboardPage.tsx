@@ -6,7 +6,7 @@ import {
   Building2,
   CalendarClock,
   CircleDollarSign,
-  ClipboardPenLine,
+  ArrowUpRight,
   FileText,
   LoaderCircle,
   ReceiptText,
@@ -14,7 +14,7 @@ import {
   Users,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { Bar, BarChart, CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
 import { toast } from "@/lib/toast";
 import { Badge } from "@/components/ui/badge";
@@ -30,10 +30,9 @@ import {
 import { DatePicker } from "@/components/ui/date-picker";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { authApi } from "@/lib/api/auth";
+import { adminApi } from "@/features/admin/api";
 import { moneyAmount } from "@/features/production/utils/format";
 import { useDashboardDateRange, type DatePreset } from "@/hooks/use-dashboard-date-range";
-import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth-store";
 import { platformDashboardApi } from "../api";
 import type { PlatformAgencyRow, PlatformProductionTrendPoint } from "../types";
@@ -63,8 +62,8 @@ export default function PlatformDashboardPage() {
   const enterAgencyContext = useAuthStore((state) => state.enterAgencyContext);
   const switching = useAuthStore((state) => state.isSwitchingContext);
   const agencies = useQuery({
-    queryKey: ["agency-context-options"],
-    queryFn: authApi.agencyContextOptions,
+    queryKey: ["admin", "agencies"],
+    queryFn: adminApi.agencies,
     staleTime: 5 * 60_000,
   });
   const dashboard = useQuery({
@@ -91,20 +90,19 @@ export default function PlatformDashboardPage() {
   }
 
   return (
-    <div className="mx-auto grid w-full max-w-[1700px] gap-5">
-      <header className="grid gap-4 border-b pb-5">
-        <div>
-          <p className="text-sm font-medium text-blue-700 dark:text-blue-400">Administration plateforme</p>
-          <h1 className="mt-1 text-2xl font-semibold">Vue des agences</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Production consolidée et activité opérationnelle par agence.
-          </p>
+    <div className="grid min-w-0 grid-cols-1 gap-5">
+      <header className="grid grid-cols-1 gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="font-semibold">Vue d’ensemble</h1>
+          <Button asChild variant="outline"><Link to="/app/platform/admin/agences">
+            <Building2 />Gérer les agences
+          </Link></Button>
         </div>
-        <div className="grid items-end gap-3 md:grid-cols-2 xl:grid-cols-[minmax(260px,1fr)_220px_220px_auto]">
+        <div className="grid items-end gap-3 border-y py-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_180px_180px_auto]">
           <label className="grid gap-1.5 text-sm">
             <span className="font-medium">Agence</span>
             <Select value={agencyId} onValueChange={setAgencyId}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectTrigger className="w-full min-w-0"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="ALL">Toutes les agences</SelectItem>
                 {(agencies.data ?? []).map((agency) => (
@@ -133,7 +131,7 @@ export default function PlatformDashboardPage() {
               }}
             />
           </label>
-          <div className="grid gap-1.5 text-sm md:col-span-2 xl:col-span-1">
+          <div className="grid min-w-0 gap-1.5 text-sm sm:col-span-2 xl:col-span-1">
             <span className="font-medium">Période rapide</span>
             <div className="flex h-9 items-center gap-1 rounded-md border bg-muted/30 p-1">
               {presets.map((preset) => (
@@ -142,7 +140,7 @@ export default function PlatformDashboardPage() {
                   type="button"
                   size="sm"
                   variant={range.activePreset === preset.value ? "default" : "ghost"}
-                  className={cn("h-7 flex-1", range.activePreset === preset.value && "bg-blue-600 hover:bg-blue-700")}
+                  className="h-7 min-w-0 flex-1 px-1 text-xs sm:px-3 sm:text-sm"
                   onClick={() => range.setPreset(preset.value)}
                 >
                   {preset.label}
@@ -153,6 +151,9 @@ export default function PlatformDashboardPage() {
         </div>
       </header>
 
+      {agencies.isError && <Button variant="outline" className="justify-self-start" onClick={() => agencies.refetch()}>
+        <RefreshCw /> Recharger les agences
+      </Button>}
       {dashboard.isLoading ? (
         <div className="grid min-h-80 place-items-center text-sm text-muted-foreground">
           <LoaderCircle className="mb-2 size-6 animate-spin" />
@@ -172,41 +173,21 @@ export default function PlatformDashboardPage() {
         </div>
       ) : (
         <>
-          <section className="grid overflow-hidden rounded-md border bg-card sm:grid-cols-2 xl:grid-cols-4">
-            <Metric icon={Building2} label="Agences actives" value={`${dashboard.data.summary.activeAgencies}`} detail={`${dashboard.data.summary.totalAgencies} au total`} />
-            <Metric icon={Users} label="Utilisateurs actifs" value={`${dashboard.data.summary.activeUsers}`} detail={`${dashboard.data.summary.totalUsers} compte(s) au total`} />
-            <Metric icon={FileText} label="Contrats actifs" value={`${dashboard.data.summary.activeContracts}`} detail="Portefeuille en cours" />
-            <Metric icon={CalendarClock} label="Échéances à 30 jours" value={`${dashboard.data.summary.upcomingExpiries}`} detail="À traiter dès aujourd'hui" />
-            <Metric icon={ClipboardPenLine} label="Dossiers en préparation" value={`${dashboard.data.summary.draftContracts}`} detail={`${dashboard.data.summary.prospects} prospection(s)`} />
-            <Metric icon={ReceiptText} label="Quittances émises" value={`${dashboard.data.summary.quittances}`} detail="Sur la période sélectionnée" />
-            <Metric icon={CircleDollarSign} label="Prime nette" value={moneyAmount(dashboard.data.summary.primeNette)} detail="Sur la période sélectionnée" />
-            <Metric icon={CircleDollarSign} label="Production TTC" value={moneyAmount(dashboard.data.summary.primeTotale)} detail={`${moneyAmount(dashboard.data.summary.taxes)} taxes et frais`} />
+          <section aria-label="Situation actuelle" className="grid grid-cols-2 gap-px overflow-hidden rounded-md border bg-border lg:grid-cols-4">
+            <Metric icon={Building2} label="Agences actives" value={String(dashboard.data.summary.activeAgencies)} detail={`sur ${dashboard.data.summary.totalAgencies}`} />
+            <Metric icon={Users} label="Utilisateurs actifs" value={String(dashboard.data.summary.activeUsers)} detail={`sur ${dashboard.data.summary.totalUsers}`} />
+            <Metric icon={FileText} label="Contrats actifs" value={String(dashboard.data.summary.activeContracts)} />
+            <Metric icon={CalendarClock} label="Échéances sous 30 j" value={String(dashboard.data.summary.upcomingExpiries)} />
           </section>
-
-          <section className="grid gap-5 xl:grid-cols-2">
-            <DashboardPanel
-              title="Évolution de la production"
-              description="Prime nette et montant TTC dans le temps sur la période sélectionnée."
-            >
-              <ProductionTrendChart rows={dashboard.data.productionTrend} />
-            </DashboardPanel>
-            <DashboardPanel
-              title="Portefeuille par agence"
-              description="Contrats actifs, brouillons et prospections actuellement enregistrés."
-            >
-              <AgencyPortfolioChart rows={dashboard.data.agencies} />
-            </DashboardPanel>
-          </section>
-
-          <section className="overflow-hidden rounded-md border bg-card">
-            <div className="flex items-center justify-between border-b px-4 py-3">
+          <section className="min-w-0">
+            <div className="flex items-center justify-between pb-3">
               <div>
                 <h2 className="font-semibold">Agences</h2>
-                <p className="text-sm text-muted-foreground">Montants calculés sur la période sélectionnée.</p>
+                <p className="text-sm text-muted-foreground">Portefeuille actuel et production de la période en DH.</p>
               </div>
-              <Badge variant="info">{dashboard.data.summary.displayedAgencies} affichée(s)</Badge>
+              <Badge variant="info">{dashboard.data.summary.displayedAgencies} agence(s)</Badge>
             </div>
-            <Table>
+            <div className="overflow-hidden rounded-md border"><Table>
               <TableHeader className="bg-muted/40">
                 <TableRow>
                   <TableHead>Agence</TableHead>
@@ -250,13 +231,36 @@ export default function PlatformDashboardPage() {
                     <TableCell className="text-right font-semibold tabular-nums">{moneyAmount(row.primeTotale)}</TableCell>
                     <TableCell className="text-right">
                       <Button size="sm" variant="outline" disabled={switching || row.statut !== "ACTIVE"} onClick={() => void openAgency(row)}>
-                        Ouvrir
+                        Ouvrir <ArrowUpRight />
                       </Button>
                     </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
-            </Table>
+            </Table></div>
+          </section>
+          <section className="grid gap-3">
+            <h2 className="font-semibold">Production de la période (DH)</h2>
+            <div className="grid grid-cols-2 gap-px overflow-hidden rounded-md border bg-border lg:grid-cols-4">
+              <Metric icon={ReceiptText} label="Quittances" value={String(dashboard.data.summary.quittances)} />
+              <Metric icon={CircleDollarSign} label="Prime nette" value={moneyAmount(dashboard.data.summary.primeNette)} />
+              <Metric icon={CircleDollarSign} label="Taxes et frais" value={moneyAmount(dashboard.data.summary.taxes)} />
+              <Metric icon={CircleDollarSign} label="Total TTC" value={moneyAmount(dashboard.data.summary.primeTotale)} />
+            </div>
+          </section>
+          <section className={dashboard.data.agencies.length > 1 ? "grid min-w-0 grid-cols-1 gap-5 xl:grid-cols-2" : "grid min-w-0 grid-cols-1"}>
+            <DashboardPanel
+              title="Évolution de la production"
+              description="Prime nette et montant TTC dans le temps sur la période sélectionnée."
+            >
+              <ProductionTrendChart rows={dashboard.data.productionTrend} />
+            </DashboardPanel>
+            {dashboard.data.agencies.length > 1 && <DashboardPanel
+              title="Portefeuille par agence · Top 10 par contrats actifs"
+              description="Contrats actifs, brouillons et prospections actuellement enregistrés."
+            >
+              <AgencyPortfolioChart rows={dashboard.data.agencies} />
+            </DashboardPanel>}
           </section>
         </>
       )}
@@ -264,12 +268,13 @@ export default function PlatformDashboardPage() {
   );
 }
 
-function Metric({ icon: Icon, label, value, detail }: { icon: LucideIcon; label: string; value: string; detail: string }) {
+function Metric({ icon: Icon, label, value, detail }: { icon: LucideIcon; label: string; value: string; detail?: string }) {
   return (
-    <div className="min-w-0 border-b p-4 last:border-b-0 sm:border-r xl:border-b-0">
-      <div className="flex items-center gap-2 text-sm text-muted-foreground"><Icon className="size-4 text-blue-600" />{label}</div>
-      <div className="mt-2 truncate text-2xl font-semibold tabular-nums">{value}</div>
-      <div className="mt-1 text-xs text-muted-foreground">{detail}</div>
+    <div className="min-w-0 bg-card px-4 py-3">
+      <div className="flex items-center gap-2 text-sm text-muted-foreground"><Icon className="size-4 shrink-0 text-primary" />{label}</div>
+      <div className="mt-1 text-xl font-semibold tabular-nums [overflow-wrap:anywhere]">{value}
+        {detail && <span className="ml-2 text-sm font-normal text-muted-foreground">{detail}</span>}
+      </div>
     </div>
   );
 }
@@ -301,7 +306,7 @@ function DashboardPanel({
 }
 
 function ProductionTrendChart({ rows }: { rows: PlatformProductionTrendPoint[] }) {
-  const hasProduction = rows.some((row) => row.primeTotale > 0);
+  const hasProduction = rows.some((row) => row.primeTotale !== 0 || row.primeNette !== 0);
   if (!rows.length || !hasProduction) return <EmptyChart message="Aucune production sur cette période." />;
   const monthly = rows[0]?.granularite === "MONTH";
   const chartRows = rows.map((row) => ({
@@ -320,8 +325,8 @@ function ProductionTrendChart({ rows }: { rows: PlatformProductionTrendPoint[] }
           content={<ChartTooltipContent formatter={(value: unknown) => moneyAmount(Number(value))} />}
         />
         <ChartLegend content={<ChartLegendContent />} />
-        <Line dataKey="primeTotale" type="monotone" stroke="var(--color-primeTotale)" strokeWidth={2.5} dot={false} activeDot={{ r: 4 }} />
-        <Line dataKey="primeNette" type="monotone" stroke="var(--color-primeNette)" strokeWidth={2} dot={false} activeDot={{ r: 4 }} />
+        <Line dataKey="primeTotale" type="linear" stroke="var(--color-primeTotale)" strokeWidth={2.5} dot={rows.length === 1} activeDot={{ r: 4 }} />
+        <Line dataKey="primeNette" type="linear" stroke="var(--color-primeNette)" strokeDasharray="5 4" strokeWidth={2} dot={rows.length === 1} activeDot={{ r: 4 }} />
       </LineChart>
     </ChartContainer>
   );

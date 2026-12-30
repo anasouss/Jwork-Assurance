@@ -116,7 +116,7 @@ export default function CompaniesPage() {
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               className="pl-9"
-              placeholder="Filtrer par nom, code intermédiaire, ville, RC ou ICE"
+              placeholder={agencyId ? "Filtrer par nom, code intermédiaire, ville, RC ou ICE" : "Filtrer par nom, ville, RC ou ICE"}
               value={search}
               onChange={(event) => setSearch(event.target.value)}
             />
@@ -137,7 +137,7 @@ export default function CompaniesPage() {
           <Table>
             <TableHeader className="bg-amber-600 text-white [&_th]:text-white">
               <TableRow className="hover:bg-amber-600">
-                <SortableTableHead column="intermediaryCode" activeColumn={sort.column} direction={sort.direction} onSort={(column) => setSort((current) => nextTableSort(current, column))}>Code intermédiaire</SortableTableHead>
+                {agencyId && <SortableTableHead column="intermediaryCode" activeColumn={sort.column} direction={sort.direction} onSort={(column) => setSort((current) => nextTableSort(current, column))}>Code intermédiaire</SortableTableHead>}
                 <SortableTableHead column="company" activeColumn={sort.column} direction={sort.direction} onSort={(column) => setSort((current) => nextTableSort(current, column))}>Compagnie</SortableTableHead>
                 <SortableTableHead column="order" activeColumn={sort.column} direction={sort.direction} onSort={(column) => setSort((current) => nextTableSort(current, column))} align="right">Ordre</SortableTableHead>
                 <SortableTableHead column="city" activeColumn={sort.column} direction={sort.direction} onSort={(column) => setSort((current) => nextTableSort(current, column))}>Ville</SortableTableHead>
@@ -152,10 +152,10 @@ export default function CompaniesPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {compagnies.isLoading ? <TableRowsSkeleton rows={6} colSpan={12} /> : null}
+              {compagnies.isLoading ? <TableRowsSkeleton rows={6} colSpan={agencyId ? 12 : 11} /> : null}
               {filtered.map((compagnie) => (
                 <TableRow key={compagnie.id}>
-                  <TableCell className="font-medium">{companyField(compagnie, "codeIntermediaire") || "-"}</TableCell>
+                  {agencyId && <TableCell className="font-medium">{companyField(compagnie, "codeIntermediaire") || "-"}</TableCell>}
                   <TableCell>
                     <div className="font-medium">{compagnie.libelle}</div>
                     <div className="text-xs text-muted-foreground">{companyField(compagnie, "adresse") || "-"}</div>
@@ -196,7 +196,7 @@ export default function CompaniesPage() {
               ))}
               {!compagnies.isLoading && filtered.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={12} className="py-8 text-center text-muted-foreground">Aucune compagnie.</TableCell>
+                  <TableCell colSpan={agencyId ? 12 : 11} className="py-8 text-center text-muted-foreground">Aucune compagnie.</TableCell>
                 </TableRow>
               ) : null}
             </TableBody>

@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
+import { useAdminAccess } from "../pages/admin-access";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import {
@@ -108,12 +109,12 @@ export function UsersPanel({
   useEffect(() => {
     if (!dialogOpen) return;
     const defaultAgencyId = canSelectAgency
-      ? agencies[0]?.id
+      ? undefined
       : currentAgencyId ?? agencies[0]?.id;
     const defaultRoleId = roles.find(
       (role) => String(role.agenceId) === String(defaultAgencyId),
     )?.id;
-    setForm(editing ? userToForm(editing) : emptyUser(defaultAgencyId, defaultRoleId));
+    setForm(editing ? userToForm(editing) : emptyUser(defaultAgencyId, canSelectAgency ? undefined : defaultRoleId));
   }, [agencies, canSelectAgency, currentAgencyId, dialogOpen, editing, roles]);
 
   const rolesForAgency = useMemo(
@@ -276,9 +277,7 @@ export function UsersPanel({
                   onValueChange={(value) => setForm({
                     ...form,
                     agenceId: value,
-                    roleId: roles.find(
-                      (role) => String(role.agenceId) === String(value),
-                    )?.id ?? "",
+                    roleId: "",
                   })}
                 >
                   <SelectTrigger><SelectValue placeholder="Choisir" /></SelectTrigger>
@@ -288,9 +287,9 @@ export function UsersPanel({
             ) : null}
             <label className="grid gap-1.5 text-sm">
               <span className="font-medium">Rôle</span>
-              <Select value={form.roleId} disabled={!rights.assignRole} onValueChange={(value) => setForm({ ...form, roleId: value })}>
+              <Select value={form.roleId} disabled={!rights.assignRole || (canSelectAgency && !form.agenceId)} onValueChange={(value) => setForm({ ...form, roleId: value })}>
                 <SelectTrigger><SelectValue placeholder="Choisir" /></SelectTrigger>
-                <SelectContent>{editing?.roleId && !rolesForAgency.some(role => role.id === editing.roleId) ? <SelectItem value={editing.roleId}>{editing.roleNom ?? editing.roleCode}</SelectItem> : null}{rolesForAgency.map((role) => <SelectItem key={role.id} value={role.id}>{role.nom}</SelectItem>)}</SelectContent>
+                <SelectContent>{editing?.roleId && (!canSelectAgency || editing.agenceId === form.agenceId) && !rolesForAgency.some(role => role.id === editing.roleId) ? <SelectItem value={editing.roleId}>{editing.roleNom ?? editing.roleCode}</SelectItem> : null}{rolesForAgency.map((role) => <SelectItem key={role.id} value={role.id}>{role.nom}</SelectItem>)}</SelectContent>
               </Select>
             </label>
             <label className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
@@ -304,7 +303,7 @@ export function UsersPanel({
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setDialogOpen(false)}>Annuler</Button>
-            <Button onClick={() => save.mutate()} disabled={save.isPending || (editing ? !rights.update && !rights.assignRole : !rights.create || !rights.assignRole)}>Enregistrer</Button>
+            <Button onClick={() => save.mutate()} disabled={save.isPending || (canSelectAgency && (!form.agenceId || !form.roleId)) || (editing ? !rights.update && !rights.assignRole : !rights.create || !rights.assignRole)}>Enregistrer</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -2774,6 +2773,8 @@ export function RolesPanel({
 }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const { basePath, isPlatformMode } = useAdminAccess();
+  const rolesPath = `${basePath}/roles`;
   const editing = roleId && roleId !== "new" ? roles.find((role) => role.id === roleId) ?? null : null;
   const editorOpen = Boolean(roleId);
   const canEdit = roleId === "new" ? rights.create : rights.update;
@@ -2785,13 +2786,13 @@ export function RolesPanel({
 
   useEffect(() => {
     if (!editorOpen || (roleId !== "new" && !editing)) return;
-    const next = editing ? roleToForm(editing) : emptyRole(agencies[0]?.id);
+    const next = editing ? roleToForm(editing) : emptyRole(isPlatformMode ? undefined : agencies[0]?.id);
     setForm({
       ...next,
       permissionIds: next.permissionIds,
     });
     setPermissionModule(groupedPermissions[0]?.[0] ?? "");
-  }, [agencies, editing, editorOpen, groupedPermissions, permissions, roleId]);
+  }, [agencies, editing, editorOpen, groupedPermissions, permissions, roleId, isPlatformMode]);
 
   const save = useMutation({
     mutationFn: () => editing ? adminApi.updateRole(editing.id, form) : adminApi.createRole(form),
@@ -2799,7 +2800,7 @@ export function RolesPanel({
       await queryClient.invalidateQueries({ queryKey: ["admin", "roles"] });
       onChanged();
       toast.success("Role enregistré");
-      navigate("/app/admin/roles");
+      navigate(rolesPath);
     },
     onError: showError,
   });
@@ -2815,7 +2816,7 @@ export function RolesPanel({
   });
 
   if (roleId === "new" && !rights.create) {
-    return <Navigate to="/app/admin/roles" replace />;
+    return <Navigate to={rolesPath} replace />;
   }
 
   if (editorOpen && roleId !== "new" && !editing) {
@@ -2826,7 +2827,7 @@ export function RolesPanel({
       <div className="grid gap-4 rounded-lg border bg-card p-6">
         <h2 className="text-lg font-semibold">Rôle introuvable</h2>
         <p className="text-sm text-muted-foreground">Ce rôle n’existe pas ou n’est pas accessible dans ce périmètre.</p>
-        <Button className="w-fit" variant="outline" onClick={() => navigate("/app/admin/roles")}>Retour aux rôles</Button>
+        <Button className="w-fit" variant="outline" onClick={() => navigate(rolesPath)}>Retour aux rôles</Button>
       </div>
     );
   }
@@ -2835,7 +2836,7 @@ export function RolesPanel({
     <div className="grid gap-4 rounded-lg border bg-card p-4">
       {!editorOpen ? <>
       <div className="flex justify-end">
-        <Button disabled={!rights.create} onClick={() => navigate("/app/admin/roles/new")}>
+        <Button disabled={!rights.create} onClick={() => navigate(`${rolesPath}/new`)}>
           <Plus className="size-4" />
           Ajouter rôle
         </Button>
@@ -2872,7 +2873,7 @@ export function RolesPanel({
                         icon: Edit,
                         iconTone: "primary",
                         disabled: false,
-                        onSelect: () => navigate(`/app/admin/roles/${role.id}`),
+                        onSelect: () => navigate(`${rolesPath}/${role.id}`),
                       },
                       {
                         label: "Supprimer",
@@ -2902,7 +2903,7 @@ export function RolesPanel({
               <h2 className="text-lg font-semibold">{editing ? canEdit ? "Modifier le rôle" : "Consulter le rôle" : "Ajouter un rôle"}</h2>
               <p className="text-sm text-muted-foreground">Les permissions déterminent les modules visibles et les actions autorisées.</p>
             </div>
-            <Button variant="outline" onClick={() => navigate("/app/admin/roles")}>Retour aux rôles</Button>
+            <Button variant="outline" onClick={() => navigate(rolesPath)}>Retour aux rôles</Button>
           </div>
           <div className="grid gap-5">
             <div className="grid gap-3 sm:grid-cols-2">
@@ -2910,8 +2911,8 @@ export function RolesPanel({
               <LabeledInput disabled={!canEdit} label="Nom" value={form.nom} onChange={(value) => setForm({ ...form, nom: value })} />
               <label className="grid gap-1.5 text-sm">
                 <span className="font-medium">Agence</span>
-                <Select value={form.agenceId ?? ""} disabled={!canEdit || agencies.length <= 1} onValueChange={(value) => setForm({ ...form, agenceId: value })}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+                <Select value={form.agenceId ?? ""} disabled={!canEdit || (!isPlatformMode && agencies.length <= 1)} onValueChange={(value) => setForm({ ...form, agenceId: value })}>
+                  <SelectTrigger><SelectValue placeholder="Choisir une agence" /></SelectTrigger>
                   <SelectContent>
                     {agencies.map((agence) => <SelectItem key={agence.id} value={agence.id}>{agence.nom}</SelectItem>)}
                   </SelectContent>
@@ -2970,8 +2971,8 @@ export function RolesPanel({
             </Tabs>
           </div>
           <div className="flex justify-end gap-2 border-t pt-4">
-            <Button variant="outline" onClick={() => navigate("/app/admin/roles")}>Annuler</Button>
-            {canEdit && <Button onClick={() => save.mutate()} disabled={save.isPending}>Enregistrer</Button>}
+            <Button variant="outline" onClick={() => navigate(rolesPath)}>Annuler</Button>
+            {canEdit && <Button onClick={() => save.mutate()} disabled={save.isPending || (isPlatformMode && !form.agenceId)}>Enregistrer</Button>}
           </div>
         </div>
       )}
@@ -3000,6 +3001,10 @@ export function AgenciesPanel({
   const [editing, setEditing] = useState<AdminAgency | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [form, setForm] = useState<UpsertAdminAgencyRequest>(emptyAgency());
+  const [tab, setTab] = useState("identity");
+  const [search, setSearch] = useState("");
+  const results = agencies.filter(agency => [agency.code, agency.nom, agency.ville, agency.email]
+    .some(value => value?.toLowerCase().includes(search.trim().toLowerCase())));
   const manageCompanies = editing ? canEditPlatformFields : canCreate;
   const companies = useQuery({
     queryKey: ["admin", "agency-companies", editing?.id ?? "new"],
@@ -3054,7 +3059,11 @@ export function AgenciesPanel({
       setDialogOpen(false);
       setEditing(null);
       await queryClient.invalidateQueries({ queryKey: ["admin", "agencies"] });
-      await queryClient.invalidateQueries({ queryKey: ["referentiel"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["referentiel"] }),
+        queryClient.invalidateQueries({ queryKey: ["agency-context-options"] }),
+        queryClient.invalidateQueries({ queryKey: ["platform-dashboard"] }),
+      ]);
       onChanged();
       toast.success("Agence enregistrée");
     },
@@ -3062,13 +3071,17 @@ export function AgenciesPanel({
   });
 
   return (
-    <div className="grid gap-4 rounded-lg border bg-card p-4">
-      {canCreate ? <div className="flex justify-end">
-        <Button onClick={() => { setEditing(null); setDialogOpen(true); }}>
-          <Plus className="size-4" />
-          Ajouter agence
-        </Button>
-      </div> : null}
+    <div className={singleAgency ? "grid gap-4 rounded-lg border bg-card p-4" : "grid min-w-0 grid-cols-1 gap-4"}>
+      {!singleAgency && <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="relative w-full max-w-md">
+          <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
+          <Input className="pl-9" placeholder="Nom, code, ville ou e-mail" aria-label="Rechercher une agence"
+            value={search} onChange={event => setSearch(event.target.value)} />
+        </div>
+        {canCreate && <Button onClick={() => { setTab("identity"); setEditing(null); setDialogOpen(true); }}>
+          <Plus />Ajouter une agence
+        </Button>}
+      </div>}
       {singleAgency ? (
         loading ? (
           <div className="h-52 animate-pulse rounded-md bg-muted" />
@@ -3100,7 +3113,7 @@ export function AgenciesPanel({
           <TableBody>
             {loading ? (
               <TableRowsSkeleton rows={5} colSpan={5} />
-            ) : agencies.length ? agencies.map((agence) => (
+            ) : results.length ? results.map((agence) => (
               <TableRow key={agence.id}>
                 <TableCell>
                   <div className="flex items-center gap-3">
@@ -3116,9 +3129,13 @@ export function AgenciesPanel({
                   <div>{agence.telephone ?? "-"}</div>
                   <div className="text-xs text-muted-foreground">{agence.email ?? "-"}</div>
                 </TableCell>
-                <TableCell><Badge variant={agence.statut === "ACTIVE" ? "default" : "outline"}>{agence.statut}</Badge></TableCell>
+                <TableCell><Badge variant={agence.statut === "ACTIVE" ? "success" : "outline"}>
+                  {{ ACTIVE: "Active", SUSPENDED: "Suspendue", ARCHIVED: "Archivée" }[agence.statut]}
+                </Badge></TableCell>
                 <TableCell className="text-right">
-                  <Button variant="ghost" size="icon-sm" disabled={!canManage} onClick={() => { setEditing(agence); setDialogOpen(true); }} aria-label={`Modifier ${agence.nom}`}>
+                  {canEditPlatformFields && <Button size="sm" variant="outline" className="mr-2"
+                    onClick={() => { setTab("companies"); setEditing(agence); setDialogOpen(true); }}>Compagnies</Button>}
+                  <Button variant="ghost" size="icon-sm" disabled={!canManage} title="Modifier l’agence" onClick={() => { setTab("identity"); setEditing(agence); setDialogOpen(true); }} aria-label={`Modifier ${agence.nom}`}>
                     <Edit className="size-4" />
                   </Button>
                 </TableCell>
@@ -3134,12 +3151,18 @@ export function AgenciesPanel({
         </Table>
       </div>}
 
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
-          <DialogHeader>
-            <DialogTitle>{editing ? "Modifier agence" : "Ajouter agence"}</DialogTitle>
-            <DialogDescription>Les agences portent les utilisateurs, rôles agence et données de production.</DialogDescription>
+      <Dialog open={dialogOpen} onOpenChange={open => { if (!save.isPending) setDialogOpen(open); }}>
+        <DialogContent className={singleAgency ? "max-h-[90vh] overflow-y-auto sm:max-w-4xl" : "flex max-h-[92dvh] flex-col gap-4 overflow-hidden sm:max-w-4xl"}>
+          <DialogHeader className="shrink-0 pr-6">
+            <DialogTitle>{singleAgency ? "Modifier agence" : editing ? editing.nom : "Ajouter une agence"}</DialogTitle>
+            <DialogDescription>{singleAgency ? "Les agences portent les utilisateurs, rôles agence et données de production." : editing ? editing.code : "Nouvelle agence du réseau"}</DialogDescription>
           </DialogHeader>
+          <Tabs value={tab} onValueChange={setTab} className="min-h-0">
+            {manageCompanies && <TabsList className="w-full shrink-0">
+              <TabsTrigger value="identity">Fiche agence</TabsTrigger>
+              <TabsTrigger value="companies">Compagnies{companies.isError ? " (!)" : ""}</TabsTrigger>
+            </TabsList>}
+            <TabsContent value="identity" className="min-h-0 overflow-y-auto p-1">
           <div className="grid gap-4 sm:grid-cols-[220px_minmax(0,1fr)]">
             <div className="grid content-start gap-4">
               <AgencyImageUploadField
@@ -3225,8 +3248,9 @@ export function AgenciesPanel({
             </label>
             </div>
           </div>
+            </TabsContent>
           {manageCompanies && (
-            <section className="min-w-0 space-y-3 border-t pt-4">
+            <TabsContent value="companies" className="min-h-0 space-y-3 overflow-y-auto p-1">
               <h3 className="font-semibold">Compagnies autorisées en production</h3>
               {companies.isError ? (
                 <div role="alert" className="flex items-center gap-3 text-sm text-destructive">
@@ -3272,11 +3296,14 @@ export function AgenciesPanel({
                     </fieldset>
                   );
                 })}
-            </section>
+            </TabsContent>
           )}
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDialogOpen(false)}>Annuler</Button>
-            <Button onClick={() => save.mutate()} disabled={save.isPending || companyLoading}>Enregistrer</Button>
+          </Tabs>
+          <DialogFooter className={singleAgency ? undefined : "shrink-0 border-t pt-3"}>
+            <Button variant="outline" disabled={save.isPending} onClick={() => setDialogOpen(false)}>Annuler</Button>
+            {!editing && manageCompanies && tab === "identity"
+              ? <Button onClick={() => setTab("companies")} disabled={!form.code.trim() || !form.nom.trim()}>Continuer</Button>
+              : <Button onClick={() => save.mutate()} disabled={save.isPending || companyLoading || !form.code.trim() || !form.nom.trim()}>Enregistrer</Button>}
           </DialogFooter>
         </DialogContent>
       </Dialog>

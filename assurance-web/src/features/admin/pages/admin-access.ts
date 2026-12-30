@@ -38,7 +38,7 @@ export function useAdminAccess() {
   const agencySection = isPlatformMode ? "agences" : "agence";
 
   const sections: AdminSection[] = [
-    canViewUsers ? { key: "utilisateurs", label: "Utilisateurs", title: "Utilisateurs", description: "Comptes, rôles et appareils connectés de l’agence." } : null,
+    canViewUsers ? { key: "utilisateurs", label: "Utilisateurs", title: isPlatformMode ? "Utilisateurs des agences" : "Utilisateurs", description: isPlatformMode ? "Comptes et accès des utilisateurs du réseau." : "Comptes, rôles et appareils connectés de l’agence." } : null,
     canViewRoles ? { key: "roles", label: "Rôles & permissions", title: "Rôles et permissions", description: "Autorisations par module et périmètre d’agence." } : null,
     canViewAudit ? { key: "audit", label: "Audit technique", title: "Journal d’audit technique", description: "Traces techniques et changements des données de l’application." } : null,
     canViewActivity ? { key: "activite", label: "Activité métier", title: "Activité métier", description: "Opérations réalisées dans les modules et informations concernées." } : null,
@@ -46,10 +46,12 @@ export function useAdminAccess() {
     isPlatformMode ? { key: "administrateurs-plateforme", label: "Administrateurs plateforme", title: "Administrateurs plateforme", description: "Comptes disposant d’un accès global à la plateforme." } : null,
   ].filter((item): item is AdminSection => Boolean(item));
 
+  const basePath = isPlatformMode ? "/app/platform/admin" : "/app/admin";
   return {
     user,
     sections,
-    defaultPath: `/app/admin/${sections[0]?.key ?? "utilisateurs"}`,
+    basePath,
+    defaultPath: isPlatformMode && canAccessAgencySettings ? `${basePath}/agences` : `${basePath}/${sections[0]?.key ?? "utilisateurs"}`,
     agencySection,
     canViewUsers,
     canViewRoles,

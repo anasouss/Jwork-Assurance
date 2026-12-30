@@ -1,5 +1,7 @@
 import {
+  Activity,
   BadgeCheck,
+  Package,
   Boxes,
   Building2,
   Calculator,
@@ -53,6 +55,34 @@ export const appModules: AppModule[] = [
   { title: "Administration", url: "/app/admin", icon: Settings, permissionPrefixes: MODULE_PERMISSION_PREFIXES.administration },
 ];
 
+export const platformNavigation = [
+  { label: "Pilotage", items: [
+    { title: "Vue d’ensemble", url: "/app/platform", icon: LayoutDashboard },
+    { title: "Agences", url: "/app/platform/admin/agences", icon: Building2 },
+  ] },
+  { label: "Référentiels communs", items: [
+    { title: "Assureurs", url: "/app/companies/liste", icon: ShieldCheck },
+    { title: "Assisteurs", url: "/app/companies/assistance", icon: LifeBuoy },
+    { title: "Produits d’assistance", url: "/app/companies/assistance/produits", icon: Package },
+    { title: "Grilles tarifaires", url: "/app/companies/grilles-tarifaires", icon: Calculator },
+    { title: "Paramètres de production", url: "/app/production/parametres", icon: Settings },
+  ] },
+  { label: "Accès", items: [
+    { title: "Utilisateurs des agences", url: "/app/platform/admin/utilisateurs", icon: Users },
+    { title: "Rôles et permissions", url: "/app/platform/admin/roles", icon: UserCog },
+    { title: "Administrateurs", url: "/app/platform/admin/administrateurs-plateforme", icon: ShieldCheck },
+  ] },
+  { label: "Suivi", items: [
+    { title: "Activité métier", url: "/app/platform/admin/activite", icon: Activity },
+    { title: "Audit technique", url: "/app/platform/admin/audit", icon: ClipboardList },
+  ] },
+];
+
+export function platformSection(path: string) {
+  return platformNavigation.find(group => group.items.some(item =>
+    path === item.url || path.startsWith(item.url + "/")));
+}
+
 export const appNavigation: AppNavigationItem[] = [
   { module: "dashboard", title: "Vue plateforme", url: "/app/platform", icon: LayoutDashboard, platformOnly: true },
   { module: "dashboard", title: "Vue générale", url: "/app", icon: LayoutDashboard, exact: true, permissions: ["contrat:view", "quittance-affectation:view"], requiresAgencyContext: true },
@@ -89,8 +119,6 @@ export const appNavigation: AppNavigationItem[] = [
   { module: "admin", title: "Rôles & permissions", url: "/app/admin/roles", icon: UserCog },
   { module: "admin", title: "Audit", url: "/app/admin/audit", icon: ClipboardList },
   { module: "admin", title: "Mon agence", url: "/app/admin/agence", icon: Building2, requiresAgencyContext: true },
-  { module: "admin", title: "Agences", url: "/app/admin/agences", icon: Building2, platformOnly: true },
-  { module: "admin", title: "Administrateurs plateforme", url: "/app/admin/administrateurs-plateforme", icon: ShieldCheck, platformOnly: true },
 ];
 
 export function canSeeNavigationItem(
@@ -100,10 +128,6 @@ export function canSeeNavigationItem(
 ) {
   if (context) {
     if (item.url === "/app" && item.exact && context.platformAdmin && !context.hasAgencyContext) {
-      return true;
-    }
-    if (context.platformAdmin && !context.hasAgencyContext && appModules.includes(item)
-        && (item.url === "/app/companies" || item.url === "/app/production")) {
       return true;
     }
     const agencyRequired = item.requiresAgencyContext || routeRequiresAgencyContext(item.url);
@@ -146,8 +170,9 @@ export function firstAccessibleAgencyPath(
 }
 
 export function routeRequiresAgencyContext(pathname: string) {
-  if (["/app/companies/liste", "/app/companies/assistance", "/app/companies/assistance/produits", "/app/companies/grilles-tarifaires"].includes(pathname)
-      || (pathname.startsWith("/app/production/parametres") && !pathname.endsWith("/pieces-jointes"))) {
+  if (platformNavigation.some(group => group.items.some(item => item.url === pathname))
+      || (/^\/app\/production\/parametres\/[^/]+$/.test(pathname)
+        && !pathname.endsWith("/pieces-jointes") && permissionRequirementForPath(pathname)?.anyOf?.length)) {
     return false;
   }
   return ["/app/production", "/app/sinistre", "/app/companies", "/app/crm", "/app/compta"]

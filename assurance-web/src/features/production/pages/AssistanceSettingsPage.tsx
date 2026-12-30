@@ -123,7 +123,7 @@ export default function AssistanceSettingsPage() {
           <Table>
             <TableHeader className="bg-amber-600 text-white [&_th]:text-white">
               <TableRow className="hover:bg-amber-600">
-                <SortableTableHead column="intermediaryCode" activeColumn={sort.column} direction={sort.direction} onSort={(column) => setSort((current) => nextTableSort(current, column))}>Code intermédiaire</SortableTableHead>
+                {agenceId && <SortableTableHead column="intermediaryCode" activeColumn={sort.column} direction={sort.direction} onSort={(column) => setSort((current) => nextTableSort(current, column))}>Code intermédiaire</SortableTableHead>}
                 <SortableTableHead column="company" activeColumn={sort.column} direction={sort.direction} onSort={(column) => setSort((current) => nextTableSort(current, column))}>Compagnie</SortableTableHead>
                 <SortableTableHead column="phone" activeColumn={sort.column} direction={sort.direction} onSort={(column) => setSort((current) => nextTableSort(current, column))}>Téléphone</SortableTableHead>
                 <SortableTableHead column="email" activeColumn={sort.column} direction={sort.direction} onSort={(column) => setSort((current) => nextTableSort(current, column))}>Email</SortableTableHead>
@@ -132,10 +132,10 @@ export default function AssistanceSettingsPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {companies.isLoading ? <TableRowsSkeleton rows={6} colSpan={6} /> : null}
+              {companies.isLoading ? <TableRowsSkeleton rows={6} colSpan={agenceId ? 6 : 5} /> : null}
               {filteredCompanies.map((company) => (
                 <TableRow key={company.id}>
-                  <TableCell className="font-medium">{refString(company, "codeIntermediaire") || "-"}</TableCell>
+                  {agenceId && <TableCell className="font-medium">{refString(company, "codeIntermediaire") || "-"}</TableCell>}
                   <TableCell>
                     <div>{company.libelle}</div>
                     {refString(company, "nomAbrege") && <div className="mt-0.5 text-xs text-muted-foreground">Nom abrégé : {refString(company, "nomAbrege")}</div>}
@@ -172,7 +172,7 @@ export default function AssistanceSettingsPage() {
               ))}
               {!companies.isLoading && filteredCompanies.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={6} className="py-8 text-center text-muted-foreground">Aucune compagnie d'assistance.</TableCell>
+                  <TableCell colSpan={agenceId ? 6 : 5} className="py-8 text-center text-muted-foreground">Aucune compagnie d'assistance.</TableCell>
                 </TableRow>
               ) : null}
             </TableBody>

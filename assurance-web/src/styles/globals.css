@@ -84,6 +84,36 @@
   --sidebar-ring: oklch(0.78 0.12 75);
 }
 
+[data-platform="true"] {
+  --primary: oklch(0.48 0.15 255);
+  --primary-foreground: white;
+  --module-focus-border: var(--primary);
+  --module-focus-ring: color-mix(in oklch, var(--primary) 24%, transparent);
+  --sidebar-accent: var(--muted);
+  --sidebar-accent-foreground: var(--foreground);
+}
+
+.dark [data-platform="true"] {
+  --primary: oklch(0.77 0.12 245);
+  --primary-foreground: oklch(0.18 0.04 255);
+}
+
+[data-platform="true"] main [data-slot="table-header"] {
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+[data-platform="true"] main [data-slot="table-header"] :is(tr, th) {
+  background: transparent;
+  color: var(--foreground);
+}
+
+[data-platform="true"] main h1 {
+  font-size: 1.375rem;
+  line-height: 1.35;
+  letter-spacing: 0;
+}
+
 [data-active-module="production"] {
   --module-focus-border: oklch(0.63 0.18 160);
   --module-focus-ring: oklch(0.63 0.18 160 / 30%);
